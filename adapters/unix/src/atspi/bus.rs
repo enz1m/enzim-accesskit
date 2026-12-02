@@ -180,7 +180,6 @@ impl Bus {
                     .await?;
             }
         }
-        // enzUI: an editable text input without a lazy provider edits natively.
         if new_interfaces.contains(Interface::EditableText)
             && !crate::virtual_text::has_provider_for_platform_node(&node)
         {

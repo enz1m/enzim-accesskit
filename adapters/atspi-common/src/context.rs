@@ -93,8 +93,7 @@ pub struct AppContext {
     pub(crate) toolkit_name: Option<String>,
     pub(crate) toolkit_version: Option<String>,
     pub(crate) id: Option<i32>,
-    // Sorted by adapter id: the AT-SPI child order of the application root and
-    // the domain of `adapter_index`'s binary search.
+    // AT-SPI child order and binary search both depend on adapter ID order.
     pub(crate) adapters: Vec<(usize, Arc<Context>)>,
 }
 
@@ -115,13 +114,9 @@ impl AppContext {
 
     pub(crate) fn push_adapter(&mut self, id: usize, context: &Arc<Context>) {
         match self.adapter_index(id) {
-            // Ids are handed out at window creation but registered when each
-            // window first publishes a tree, so a later window can register
-            // first; appending would leave the search domain unsorted.
+            // Windows receive IDs at creation but register after publishing their first tree.
             Err(index) => self.adapters.insert(index, (id, Arc::clone(context))),
-            // `next_adapter_id` guarantees one live adapter per id, so a
-            // duplicate replaces rather than adding an entry no index lookup
-            // could distinguish.
+            // Each ID has at most one live adapter.
             Ok(index) => self.adapters[index] = (id, Arc::clone(context)),
         }
     }
@@ -150,7 +145,6 @@ mod adapter_registry {
     struct ChildAdditions(Arc<Mutex<Vec<(usize, usize)>>>);
 
     impl ChildAdditions {
-        // Announced child index paired with the adapter that announced it.
         fn announced(&self) -> Vec<(usize, usize)> {
             self.0.lock().unwrap().clone()
         }
@@ -187,8 +181,6 @@ mod adapter_registry {
         }
     }
 
-    // A window publishing its first tree, which is what registers an adapter
-    // that was given `id` when its window was created.
     fn activate(
         app_context: &Arc<RwLock<AppContext>>,
         id: usize,
@@ -226,8 +218,7 @@ mod adapter_registry {
             .collect()
     }
 
-    // What each child answers when asked where it sits, which must agree with
-    // the position it was reached at.
+    // Reported child indices must agree with the order used to enumerate them.
     fn reported_indexes(root: &PlatformRoot) -> Vec<i32> {
         (0..root.child_count().unwrap() as usize)
             .map(|index| {

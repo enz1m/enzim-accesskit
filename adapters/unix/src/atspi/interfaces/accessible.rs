@@ -150,10 +150,7 @@ impl NodeAccessibleInterface {
 }
 
 fn application_accessible_id() -> &'static str {
-    // AT-SPI's synthetic Application object has no AccessKit Node, so it
-    // cannot inherit an `author_id` like descendants do. Its process id is
-    // already the stable identity used to find this application on the bus;
-    // a type prefix keeps it disjoint from every Frame/target author id.
+    // The synthetic Application has no node author ID, so use a separate process-ID namespace.
     static ID: OnceLock<String> = OnceLock::new();
     ID.get_or_init(|| format!("accesskit:application:{}", std::process::id()))
 }

@@ -7,27 +7,15 @@
   Upstream history is merged, never rebased.
 - Branch: `enzim`; crate names and upstream ancestry are unchanged.
 - License: Per-package upstream licenses. Upstream license files and notices are retained.
-- Fork author and signer: Bernard, [enz1m](https://github.com/enz1m).
 
 ## Changes
 
-- atspi: Keep adapter registrations sorted
-- atspi: Withdraw all interfaces when an adapter retires
-- atspi: Expose label and description relations
-- atspi: Report busy nodes
-- atspi: Expose editable text input operations
-- atspi: Clear enabled state for disabled nodes
-- unix: Add bounded virtual text providers
-- unix: Match the zbus executor to the selected runtime
-- unix: Expose stable AT-SPI window identity
-- unix: Preserve virtual text refusal classes
-- unix: Keep adapter message entries sorted
-- unix: Cache signal encoding uses upstream's one-argument implementation
-- unix: Format virtual text handlers
-- unix: Support native editable text operations
-- winit: Route adapter-scoped virtual text providers
-- build: Pin the prepared zbus family (now its 5.x merge) and winit; update the
-  standalone lockfile
+- Keep AT-SPI adapter registrations ordered and withdraw their interfaces on removal.
+- Expose AT-SPI relations, busy state, disabled state, and editable text.
+- Bind virtual text providers to a window's adapter, tree, and node, and preserve
+  refusal classes over D-Bus.
+- Match the zbus executor to the selected runtime and encode cache signal
+  arguments as AT-SPI structs.
 
 The three source archives record the same upstream commit. `accesskit_winit`
 remains Apache-2.0; the common and Unix packages retain MIT OR Apache-2.0.
@@ -44,4 +32,4 @@ adapter retains its upstream async-io default; products select Tokio explicitly.
 Use the same Git source for the `accesskit` and `accesskit_consumer` crates
 when consuming these adapters. Their public tree types must not be mixed with
 registry copies. All three adapter crates and these two common crates can be
-patched to this repository at one reviewed revision.
+patched to this repository at the same revision.

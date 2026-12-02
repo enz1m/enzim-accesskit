@@ -278,10 +278,7 @@ impl Adapter {
         self.inner.update_if_active(updater);
     }
 
-    /// Monotonic identity of this exact Unix platform adapter.
-    ///
-    /// This is exposed for a window owner that must rebind RAII registrations
-    /// if the platform adapter is recreated; it is not a node identifier.
+    /// Identifies the current Unix adapter so registrations can be rebound after recreation.
     #[doc(hidden)]
     #[cfg(all(
         feature = "accesskit_unix",
@@ -297,9 +294,8 @@ impl Adapter {
         self.inner.virtual_text_adapter_identity()
     }
 
-    /// Register a lazy virtual-text provider for a node in this window's exact
-    /// Unix adapter/tree. The token owns registration and cancels active
-    /// requests before unregistering on drop.
+    /// Registers virtual text for a node in the window's Unix adapter.
+    /// Dropping the token cancels active requests and unregisters the provider.
     #[cfg(all(
         feature = "accesskit_unix",
         any(

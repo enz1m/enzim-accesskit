@@ -29,14 +29,6 @@ impl TextInterface {
     }
 
     pub(super) fn map_virtual(error: VirtualTextError) -> fdo::Error {
-        // Preserve refusal classes at the D-Bus boundary. In particular, a
-        // bounded/stale request is never an empty string that an AT could
-        // mistake for document content.
-        // One classification lives in `VirtualTextError::atspi_class`, so the
-        // D-Bus class and anything the framework asserts cannot drift apart.
-        // The match is over the typed `AtspiErrorClass` and has NO catch-all:
-        // a new class or a renamed one is a compile error here, never a silent
-        // collapse into `Failed` (enzUI-ICED #2677).
         let message = error.to_string();
         match error.atspi_class() {
             AtspiErrorClass::InvalidArgs => fdo::Error::InvalidArgs(message),
@@ -99,9 +91,7 @@ impl TextInterface {
                 return Ok((range.value, offset as i32, (offset + 1) as i32));
             }
 
-            // Ask only for bounded context, then find the requested semantic
-            // unit locally. If the unit reaches an edge without a delimiter,
-            // refuse instead of presenting a truncated word/line as complete.
+            // Refuse units that extend beyond the bounded context to avoid returning truncated text.
             let window_start = offset.saturating_sub(CONTEXT);
             let window_end = summary.characters.min(offset.saturating_add(CONTEXT + 1));
             let range = consumer
@@ -656,12 +646,7 @@ mod virtual_text_dbus_tests {
         (adapter, registration, node)
     }
 
-    /// A connected socket pair in the flavour the *selected* zbus runtime
-    /// accepts. #2683 puts this adapter on tokio wherever the product graph
-    /// also links the XDG portal backend, and a tokio zbus takes
-    /// `tokio::net::UnixStream`; the async-io build keeps std streams. The
-    /// object-server gates below therefore run on whichever runtime the crate
-    /// was built with instead of pinning one of their own.
+    // zbus requires a socket type that matches the selected runtime.
     #[cfg(not(feature = "tokio"))]
     fn socket_pair() -> (UnixStream, UnixStream) {
         UnixStream::pair().unwrap()
@@ -729,11 +714,7 @@ mod virtual_text_dbus_tests {
                 futures_lite::future::zip(server_builder.build(), client_builder.build()).await;
             let server = server.unwrap();
             let client = client.unwrap();
-            // The provider blocks the thread serving the request, which on a
-            // current-thread runtime is the thread driving this call. Cancel
-            // from a plain OS thread so the consequence is the same on either
-            // runtime: the in-flight read is abandoned and the caller sees
-            // NoReply rather than an empty success.
+            // Cancel from another thread because the provider blocks the serving thread.
             let canceller = std::thread::spawn(move || {
                 entered.wait();
                 registration.cancel_pending_requests();
@@ -942,29 +923,12 @@ mod virtual_text_dbus_tests {
         });
     }
 
-    /// #2677: every refusal the lazy provider protocol can produce must reach
-    /// D-Bus as its own class, and the four application-lifecycle refusals must
-    /// stay apart from each other and from the pre-existing classes.
-    ///
-    /// `map_virtual` is the only boundary an AT ever observes, so this asserts
-    /// the produced `fdo::Error` **value**, not a re-implementation of the
-    /// mapping. `witness` below is an exhaustive match with no catch-all: a new
-    /// `VirtualTextError` variant that nobody adds to `cases` is a compile
-    /// error here, so this table cannot fail open the way a hand list does.
-    ///
-    /// Sabotage (each independently): in `VirtualTextError::atspi_class`, send
-    /// `Cancelled`/`Timeout`/`MailboxClosed`/`ReducerRefused`/`MailboxFull` to
-    /// `AtspiErrorClass::Failed` — that row's class and produced `fdo::Error`
-    /// both red; map `StaleRevision` to any different class or remove its case
-    /// and the exhaustive population/row assertion reds; or change one arm of
-    /// `AtspiErrorClass::dbus_name` — the D-Bus member assertion reds.
     #[test]
     fn every_refusal_class_reaches_dbus_under_its_own_name() {
         use crate::virtual_text::AtspiErrorClass;
         use std::collections::BTreeSet;
 
-        // Exhaustive, catch-all free: the compiler refuses to build this test
-        // if a refusal is added and left out of `cases`.
+        // Matching every variant keeps the test cases exhaustive.
         fn witness(error: &VirtualTextError) -> u8 {
             match error {
                 VirtualTextError::WrongDocument => 0,
@@ -1072,7 +1036,6 @@ mod virtual_text_dbus_tests {
             ),
         ];
 
-        // Population floor derived from the exhaustive witness above.
         let covered: BTreeSet<u8> = cases.iter().map(|(error, _, _)| witness(error)).collect();
         assert_eq!(
             covered.len(),
@@ -1106,8 +1069,7 @@ mod virtual_text_dbus_tests {
                 expected,
                 "{error:?} must reach D-Bus as {member}",
             );
-            // The message names the exact variant, so an AT can still tell a
-            // full queue from a byte budget inside one shared class.
+            // Refusals sharing one class retain their distinct error messages.
             assert!(
                 format!("{:?}", TextInterface::map_virtual(error.clone())).contains(
                     format!("{error:?}")
@@ -1119,8 +1081,6 @@ mod virtual_text_dbus_tests {
             );
         }
 
-        // The four application-lifecycle refusals: pairwise distinct classes,
-        // which is the whole point of adding them.
         let lifecycle: Vec<AtspiErrorClass> = [
             VirtualTextError::Timeout,
             VirtualTextError::MailboxFull,

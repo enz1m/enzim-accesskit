@@ -8,9 +8,7 @@ use zbus::{fdo, interface};
 use super::TextInterface;
 use crate::virtual_text::{VirtualTextError, VirtualTextUnixConsumer};
 
-/// AT-SPI EditableText for a registered lazy virtual document, or (enzUI)
-/// for an editable text input, whose edits replace its whole value through
-/// the application's `SetValue` handling.
+/// AT-SPI editing for a virtual document or an input that handles `SetValue`.
 pub(crate) struct EditableTextInterface {
     node: PlatformNode,
 }

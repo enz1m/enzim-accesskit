@@ -81,20 +81,15 @@ struct AdapterEntry {
     state: Arc<Mutex<AdapterState>>,
 }
 
-// Sorted by adapter id: the domain of `RemoveAdapter`'s binary search and the
-// order every adapter is activated in when accessibility turns on.
+// Activation order and binary search depend on adapter ID order.
 fn insert_adapter_entry(adapters: &mut Vec<AdapterEntry>, entry: AdapterEntry) -> usize {
     let id = entry.id;
     match adapters.binary_search_by(|candidate| candidate.id.cmp(&id)) {
-        // Ids are taken when a window is created and this message is sent from
-        // that thread, so a higher id can arrive first; appending would leave
-        // the entry unfindable and the adapter would outlive its window.
+        // An ID can be allocated before a different window registers.
         Err(index) => {
             adapters.insert(index, entry);
             index
         }
-        // One live adapter per id, so an id seen again belongs to a window
-        // whose adapter is already gone.
         Ok(index) => {
             adapters[index] = entry;
             index
@@ -378,8 +373,7 @@ mod adapter_entry_registry {
         }
     }
 
-    // With no bus the message loop only maintains its own registry, so these
-    // deliveries reach neither D-Bus nor an activation handler.
+    // With no bus, the loop exercises only its registry.
     fn deliver(adapters: &mut Vec<AdapterEntry>, message: Message) {
         let no_bus: Option<Bus> = None;
         block_on(process_adapter_message(&no_bus, adapters, message))

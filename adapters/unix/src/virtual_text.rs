@@ -2,14 +2,10 @@
 // Copyright 2026 The AccessKit Authors and enzUI contributors.
 // Licensed under the Apache License, Version 2.0 or the MIT license.
 
-//! Optional lazy text seam for documents that cannot be represented by eager
-//! AccessKit `TextRun` nodes.
+//! Lazy AT-SPI text for documents without eager AccessKit text runs.
 //!
-//! Providers are registered against a concrete Unix adapter, AccessKit tree,
-//! and local node ID. During a tree update that selector is bound to the exact
-//! `(adapter_id, accesskit_consumer::FullNodeId)` used by AT-SPI. The consumer ID
-//! contains both the local node ID and AccessKit's tree index, so equal local
-//! IDs in simultaneous windows or embedded trees cannot collide.
+//! Register providers by adapter, tree, and node so identical local node IDs
+//! can be used in separate windows and embedded trees.
 
 use accesskit::{NodeId as LocalNodeId, TreeId};
 use accesskit_atspi_common::{FullNodeId, PlatformNode};
@@ -84,12 +80,7 @@ pub enum VirtualTextError {
         limit: usize,
     },
     ReadOnly,
-    /// The application reducer did not answer before the request deadline.
-    ///
-    /// Distinct from `Unavailable`: the provider exists and accepted the
-    /// request, but the application never answered it. An AT that collapses
-    /// this into a generic failure cannot tell "no such document" from
-    /// "the application is wedged" (enzUI-ICED #2677).
+    /// The application accepted the request but missed its deadline.
     Timeout,
     /// The provider's bounded mutation queue is full; retry after the
     /// application drains it.
@@ -97,18 +88,12 @@ pub enum VirtualTextError {
     /// The provider's mutation queue is closed because the document is
     /// shutting down. Retrying cannot succeed.
     MailboxClosed,
-    /// The application reducer refused this mutation (document invariant such
-    /// as a maximum paragraph length), rather than failing to run.
+    /// The application rejected an edit that violates a document constraint.
     ReducerRefused,
     Unavailable,
 }
 
-/// The AT-SPI/D-Bus error class one refusal is reported as.
-///
-/// A **typed** class rather than a string: `map_virtual` matches this
-/// exhaustively with no fall-through arm, so adding a refusal (or renaming a
-/// class) is a compile error in this crate instead of a silent collapse into
-/// `Failed` that no test can see (enzUI-ICED #2677).
+/// D-Bus error class for an AT-SPI virtual-text refusal.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum AtspiErrorClass {
     /// Malformed request (`org.freedesktop.DBus.Error.InvalidArgs`).
@@ -128,9 +113,7 @@ pub enum AtspiErrorClass {
 }
 
 impl AtspiErrorClass {
-    /// Member name of the `org.freedesktop.DBus.Error.*` this class becomes.
-    ///
-    /// Exhaustive by construction; the prefix is added by zbus.
+    /// Member name without the `org.freedesktop.DBus.Error` prefix.
     pub fn dbus_name(self) -> &'static str {
         match self {
             Self::InvalidArgs => "InvalidArgs",
@@ -146,12 +129,6 @@ impl AtspiErrorClass {
 
 impl VirtualTextError {
     /// Stable AT-SPI/D-Bus error class for this refusal.
-    ///
-    /// Single source of truth for the boundary mapping so the four
-    /// application-lifecycle refusals cannot silently collapse into one class:
-    /// `map_virtual` builds its `fdo::Error` from this by an exhaustive typed
-    /// match, and the framework can assert the classification without a live
-    /// bus.
     pub fn atspi_class(&self) -> AtspiErrorClass {
         match self {
             Self::Range => AtspiErrorClass::InvalidArgs,
@@ -292,7 +269,7 @@ fn local_node_id(node: FullNodeId) -> LocalNodeId {
     LocalNodeId((u128::from(node) >> 64) as u64)
 }
 
-/// Remember the exact consumer-tree identity produced by a real adapter update.
+// Capture the consumer-tree identity assigned during the adapter update.
 pub(crate) fn observe_platform_node(
     node: PlatformNode,
     interfaces: InterfaceSet,
@@ -373,10 +350,9 @@ pub(crate) fn forget_adapter(adapter: usize) {
         .retain(|selector, _| selector.adapter != adapter);
 }
 
-/// RAII registration for one node in one concrete adapter/tree.
+/// Owns the virtual text provider registration for one node.
 ///
-/// Dropping the token cancels all in-flight requests before removing the
-/// provider and asks the object server to withdraw provider-only interfaces.
+/// Dropping it cancels in-flight requests and withdraws provider-only interfaces.
 pub struct VirtualTextRegistration {
     selector: Selector,
     serial: u64,
@@ -497,7 +473,6 @@ pub(crate) fn has_provider_for_consumer_identity(adapter: usize, node: FullNodeI
     provider_for_exact(ExactNode::new(adapter, node)).is_some()
 }
 
-/// One in-flight provider request. Dropping the registration cancels its token.
 pub struct VirtualTextRequest {
     cancellation: Cancellation,
 }
@@ -508,7 +483,6 @@ impl VirtualTextRequest {
     }
 }
 
-/// The exact synchronous consumer used by the AT-SPI Text interface.
 #[derive(Clone)]
 pub struct VirtualTextUnixConsumer {
     selector: Selector,
@@ -527,7 +501,6 @@ impl VirtualTextUnixConsumer {
         })
     }
 
-    /// Start a request whose token is owned by this registration.
     pub fn begin_request(&self) -> Result<VirtualTextRequest, VirtualTextError> {
         let cancellation = Cancellation::default();
         let mut registry = registry()

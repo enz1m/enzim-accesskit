@@ -231,17 +231,14 @@ impl Adapter {
         }
     }
 
-    /// Monotonic identity used to scope lazy provider ownership to this exact
-    /// adapter. It is distinct from all local node and tree identifiers.
+    /// Identifies this adapter instance for lazy text provider registration.
     pub fn virtual_text_adapter_identity(&self) -> usize {
         self.id
     }
 
-    /// Register a lazy text provider for an exact node in this adapter.
+    /// Registers a lazy text provider for a node before or after its first publication.
     ///
-    /// `tree` is the `TreeUpdate::tree_id` that owns `node`. Registration may
-    /// happen before or after that node is first published; the Unix adapter
-    /// binds it to the exact consumer-tree identity during updates.
+    /// Use the owning tree's `TreeUpdate::tree_id` for `tree`.
     pub fn register_virtual_text_provider(
         &self,
         tree: TreeId,

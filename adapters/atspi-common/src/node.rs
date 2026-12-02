@@ -324,7 +324,6 @@ impl NodeWrapper<'_> {
         if state.is_required() {
             atspi_state.insert(State::Required);
         }
-        // enzICED: a node working on something reports it.
         if state.is_busy() {
             atspi_state.insert(State::Busy);
         }
@@ -381,8 +380,7 @@ impl NodeWrapper<'_> {
         if state.is_read_only_supported() && state.is_read_only_or_disabled() {
             atspi_state.insert(State::ReadOnly);
         }
-        // enzUI: a disabled node of any role is neither enabled nor sensitive;
-        // a read-only one still is, as GTK reports it.
+        // AT-SPI distinguishes a read-only input from a disabled one.
         if !state.is_disabled() {
             atspi_state.insert(State::Enabled | State::Sensitive);
         }
@@ -483,9 +481,6 @@ impl NodeWrapper<'_> {
         self.current_value().is_some()
     }
 
-    // enzUI: an editable text input whose value the application sets from a
-    // string (`Action::SetValue` with `ActionData::Value`) is AT-SPI
-    // EditableText; read-only and disabled inputs are not.
     fn supports_editable_text(&self) -> bool {
         self.0.is_text_input()
             && !self.0.is_read_only()
@@ -999,8 +994,6 @@ impl PlatformNode {
             if !controls.is_empty() {
                 relations.insert(RelationType::ControllerFor, controls);
             }
-            // enzICED: the label, description and error relations a node
-            // states explicitly, as GTK reports them.
             let state = tree.state();
             let Some((_, tree_id)) = state.locate_node(node.id()) else {
                 return Ok(relations);
@@ -1796,14 +1789,12 @@ impl PlatformNode {
         })
     }
 
-    /// enzUI: the text of an editable text input, for EditableText edits that
-    /// splice it.
+    /// Returns the value used for character-range edits.
     pub fn text_contents(&self) -> Result<String> {
         self.resolve(|node| Ok(node.value().unwrap_or_default()))
     }
 
-    /// enzUI: replaces an editable text input's whole text through the
-    /// application's `SetValue` handling, which applies its own admission.
+    /// Replaces the entire value through the application's `SetValue` action.
     pub fn set_text_contents(&self, text: &str) -> Result<()> {
         let editable = self.resolve(|node| Ok(NodeWrapper(&node).supports_editable_text()))?;
         if !editable {
