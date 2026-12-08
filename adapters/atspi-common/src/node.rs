@@ -438,8 +438,24 @@ impl NodeWrapper<'_> {
         if let Some(role_description) = self.braille_role_description() {
             attributes.insert("brailleroledescription", role_description.to_string());
         }
+        if let Some(value_text) = self.value_text() {
+            attributes.insert("valuetext", value_text);
+        }
 
         attributes
+    }
+
+    /// The string value of a control whose value is not its text content,
+    /// such as a combo box's selection. Orca reads it as `valuetext`.
+    fn value_text(&self) -> Option<String> {
+        if self.0.is_text_input()
+            || self.0.label_comes_from_value()
+            || self.0.supports_text_ranges()
+            || matches!(self.0.role(), Role::TextRun | Role::Document)
+        {
+            return None;
+        }
+        self.0.value().filter(|value| !value.is_empty())
     }
 
     fn is_root(&self) -> bool {
@@ -690,6 +706,12 @@ impl NodeWrapper<'_> {
                     ObjectEvent::PropertyChanged(Property::Value(value)),
                 );
             }
+        } else if self.value_text() != old.value_text() && self.value_text().is_some() {
+            // A changed selection is a value change; clients reread `valuetext`.
+            adapter.emit_object_event(
+                self.id(),
+                ObjectEvent::PropertyChanged(Property::Value(0.0)),
+            );
         }
     }
 

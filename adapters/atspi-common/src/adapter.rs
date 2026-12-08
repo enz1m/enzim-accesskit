@@ -914,4 +914,70 @@ mod tests {
             self.0.lock().unwrap().push(request);
         }
     }
+
+    #[test]
+    fn combo_box_selection_is_value_text_and_changes_emit_value_events() {
+        let combo = |value: &str| {
+            let mut node = Node::new(Role::ComboBox);
+            node.set_label("Window material");
+            node.set_value(value);
+            node
+        };
+        let mut field = Node::new(Role::TextInput);
+        field.set_value("typed");
+        let events = Arc::new(Mutex::new(0));
+        let app_context = AppContext::new(None);
+        let mut adapter = Adapter::new(
+            &app_context,
+            ValueEventCounter(events.clone()),
+            tree_of(vec![
+                (NodeId(1), combo("Each app decides")),
+                (NodeId(2), field),
+            ]),
+            false,
+            WindowBounds::default(),
+            NoOpActionHandler,
+        );
+        let node = platform_child(&adapter, 0);
+        assert_eq!(node.name().unwrap(), "Window material");
+        assert_eq!(
+            node.attributes()
+                .unwrap()
+                .get("valuetext")
+                .map(String::as_str),
+            Some("Each app decides")
+        );
+        assert!(
+            !platform_child(&adapter, 1)
+                .attributes()
+                .unwrap()
+                .contains_key("valuetext")
+        );
+
+        adapter.update(update(vec![(NodeId(1), combo("Glass"))]));
+        assert_eq!(*events.lock().unwrap(), 1);
+        assert_eq!(
+            platform_child(&adapter, 0)
+                .attributes()
+                .unwrap()
+                .get("valuetext")
+                .map(String::as_str),
+            Some("Glass")
+        );
+    }
+
+    struct ValueEventCounter(Arc<Mutex<usize>>);
+    impl AdapterCallback for ValueEventCounter {
+        fn register_interfaces(&self, _: &Adapter, _: FullNodeId, _: InterfaceSet) {}
+        fn unregister_interfaces(&self, _: &Adapter, _: FullNodeId, _: InterfaceSet) {}
+        fn emit_event(&self, _: &Adapter, event: Event) {
+            if let Event::Object {
+                event: crate::ObjectEvent::PropertyChanged(crate::Property::Value(_)),
+                ..
+            } = event
+            {
+                *self.0.lock().unwrap() += 1;
+            }
+        }
+    }
 }
