@@ -630,7 +630,7 @@ mod tests {
     use super::Adapter;
     use crate::{AdapterCallback, AppContext, CacheEvent, Event, InterfaceSet, WindowBounds};
     use accesskit::{
-        ActionHandler, ActionRequest, Node, NodeId, Role, TreeId, TreeInfo, TreeUpdate,
+        Action, ActionHandler, ActionRequest, Node, NodeId, Role, TreeId, TreeInfo, TreeUpdate,
     };
     use accesskit_consumer::FullNodeId;
     use std::sync::{Arc, Mutex};
@@ -828,5 +828,90 @@ mod tests {
         let ops = ops.lock().unwrap();
         assert_eq!(ops.len(), 1);
         assert!(matches!(ops[0], CacheOp::Removed(_)));
+    }
+    fn node_with_actions(role: Role, actions: &[Action]) -> Node {
+        let mut node = Node::new(role);
+        for action in actions {
+            node.add_action(*action);
+        }
+        node
+    }
+
+    fn platform_child(adapter: &Adapter, index: usize) -> crate::PlatformNode {
+        let root = adapter.platform_node(adapter.root_id());
+        let id = root.child_at_index(index).unwrap().unwrap();
+        adapter.platform_node(id)
+    }
+
+    fn tree_of(nodes: Vec<(NodeId, Node)>) -> TreeUpdate {
+        let children: Vec<NodeId> = nodes.iter().map(|(id, _)| *id).collect();
+        let mut all = vec![(NodeId(0), with_children(Role::Window, &children))];
+        all.extend(nodes);
+        TreeUpdate {
+            nodes: all,
+            tree: Some(TreeInfo::new(NodeId(0))),
+            tree_id: TreeId::ROOT,
+            focus: NodeId(0),
+        }
+    }
+
+    #[test]
+    fn adjustable_and_expandable_controls_expose_their_actions() {
+        let mut slider = node_with_actions(Role::Slider, &[Action::Increment, Action::Decrement]);
+        slider.set_numeric_value(50.0);
+        let (adapter, _) = build(tree_of(vec![
+            (NodeId(1), slider),
+            (
+                NodeId(2),
+                node_with_actions(Role::DisclosureTriangle, &[Action::Click, Action::Expand]),
+            ),
+            (NodeId(3), Node::new(Role::Label)),
+        ]));
+
+        let slider = platform_child(&adapter, 0);
+        assert!(slider.supports_action().unwrap());
+        assert_eq!(slider.n_actions().unwrap(), 2);
+        assert_eq!(slider.action_name(0).unwrap(), "increment");
+        assert_eq!(slider.action_name(1).unwrap(), "decrement");
+        assert_eq!(slider.action_name(2).unwrap(), "");
+
+        let disclosure = platform_child(&adapter, 1);
+        assert_eq!(disclosure.action_name(0).unwrap(), "click");
+        assert_eq!(disclosure.action_name(1).unwrap(), "expand");
+
+        assert!(!platform_child(&adapter, 2).supports_action().unwrap());
+    }
+
+    #[test]
+    fn do_action_sends_the_indexed_action() {
+        let requests = Arc::new(Mutex::new(Vec::new()));
+        let app_context = AppContext::new(None);
+        let adapter = Adapter::new(
+            &app_context,
+            CapturingCallback {
+                ops: Arc::new(Mutex::new(Vec::new())),
+            },
+            tree_of(vec![(
+                NodeId(1),
+                node_with_actions(Role::Slider, &[Action::Increment, Action::Decrement]),
+            )]),
+            false,
+            WindowBounds::default(),
+            RecordingActionHandler(requests.clone()),
+        );
+        let slider = platform_child(&adapter, 0);
+        assert!(slider.do_action(1).unwrap());
+        assert!(!slider.do_action(2).unwrap());
+        let requests = requests.lock().unwrap();
+        assert_eq!(requests.len(), 1);
+        assert_eq!(requests[0].action, Action::Decrement);
+        assert_eq!(requests[0].target_node, NodeId(1));
+    }
+
+    struct RecordingActionHandler(Arc<Mutex<Vec<ActionRequest>>>);
+    impl ActionHandler for RecordingActionHandler {
+        fn do_action(&mut self, request: ActionRequest) {
+            self.0.lock().unwrap().push(request);
+        }
     }
 }

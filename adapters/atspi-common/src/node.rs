@@ -447,7 +447,23 @@ impl NodeWrapper<'_> {
     }
 
     fn supports_action(&self) -> bool {
-        self.0.is_clickable(&filter)
+        !self.actions().is_empty()
+    }
+
+    /// The AT-SPI actions this node supports, in index order. Click stays at
+    /// index 0 so clients that invoke the first action still click.
+    fn actions(&self) -> Vec<(Action, &'static str)> {
+        [
+            (Action::Click, "click"),
+            (Action::Expand, "expand"),
+            (Action::Collapse, "collapse"),
+            (Action::Increment, "increment"),
+            (Action::Decrement, "decrement"),
+            (Action::ShowContextMenu, "menu"),
+        ]
+        .into_iter()
+        .filter(|(action, _)| self.0.supports_action(*action, &filter))
+        .collect()
     }
 
     fn supports_component(&self) -> bool {
@@ -533,18 +549,15 @@ impl NodeWrapper<'_> {
     }
 
     fn n_actions(&self) -> i32 {
-        if self.0.is_clickable(&filter) { 1 } else { 0 }
+        self.actions().len() as i32
     }
 
     fn get_action_name(&self, index: i32) -> String {
-        if index != 0 {
-            return String::new();
-        }
-        String::from(if self.0.is_clickable(&filter) {
-            "click"
-        } else {
-            ""
-        })
+        usize::try_from(index)
+            .ok()
+            .and_then(|index| self.actions().get(index).map(|(_, name)| *name))
+            .unwrap_or_default()
+            .into()
     }
 
     fn raw_bounds_and_transform(&self) -> (Option<Rect>, Affine) {
@@ -1148,11 +1161,16 @@ impl PlatformNode {
     }
 
     pub fn do_action(&self, index: i32) -> Result<bool> {
-        if index != 0 {
+        let action = self.resolve(|node| {
+            Ok(usize::try_from(index)
+                .ok()
+                .and_then(|index| NodeWrapper(&node).actions().get(index).map(|(a, _)| *a)))
+        })?;
+        let Some(action) = action else {
             return Ok(false);
-        }
+        };
         self.do_action_internal(self.id, |_, _, target_node, target_tree| ActionRequest {
-            action: Action::Click,
+            action,
             target_tree,
             target_node,
             data: None,
