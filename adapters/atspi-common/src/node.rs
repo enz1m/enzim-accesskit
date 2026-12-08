@@ -1829,9 +1829,16 @@ impl PlatformNode {
         })
     }
 
-    /// Returns the value used for character-range edits.
+    /// Returns the text that character-range edits splice.
     pub fn text_contents(&self) -> Result<String> {
-        self.resolve(|node| Ok(node.value().unwrap_or_default()))
+        self.resolve(|node| {
+            // The text runs are the full text; a value may be a bounded prefix.
+            Ok(if node.supports_text_ranges() {
+                node.document_range().text()
+            } else {
+                node.value().unwrap_or_default()
+            })
+        })
     }
 
     /// Replaces the entire value through the application's `SetValue` action.

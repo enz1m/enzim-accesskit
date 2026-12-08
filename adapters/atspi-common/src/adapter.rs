@@ -980,4 +980,31 @@ mod tests {
             }
         }
     }
+
+    #[test]
+    fn text_edits_splice_the_runs_not_a_value_prefix() {
+        let mut input = Node::new(Role::MultilineTextInput);
+        input.set_value("first… [truncated]");
+        input.add_action(Action::SetValue);
+        input.set_children(vec![NodeId(2), NodeId(3)]);
+        let run = |text: &str| {
+            let mut node = Node::new(Role::TextRun);
+            node.set_value(text);
+            node.set_character_lengths(vec![1; text.len()]);
+            node
+        };
+        let (adapter, _) = build(TreeUpdate {
+            nodes: vec![
+                (NodeId(0), with_children(Role::Window, &[NodeId(1)])),
+                (NodeId(1), input),
+                (NodeId(2), run("first\n")),
+                (NodeId(3), run("second")),
+            ],
+            tree: Some(TreeInfo::new(NodeId(0))),
+            tree_id: TreeId::ROOT,
+            focus: NodeId(0),
+        });
+        let input = platform_child(&adapter, 0);
+        assert_eq!(input.text_contents().unwrap(), "first\nsecond");
+    }
 }
