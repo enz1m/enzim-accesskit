@@ -633,6 +633,7 @@ mod tests {
         Action, ActionHandler, ActionRequest, Node, NodeId, Role, TreeId, TreeInfo, TreeUpdate,
     };
     use accesskit_consumer::FullNodeId;
+    use atspi_common::State;
     use std::sync::{Arc, Mutex};
 
     #[derive(Clone, Copy, Debug, PartialEq)]
@@ -964,6 +965,68 @@ mod tests {
                 .map(String::as_str),
             Some("Glass")
         );
+    }
+
+    #[test]
+    fn expansion_is_a_state_and_changes_emit_state_events() {
+        let combo = |expanded: Option<bool>| {
+            let mut node = Node::new(Role::ComboBox);
+            node.set_label("Metered connection");
+            if let Some(expanded) = expanded {
+                node.set_expanded(expanded);
+            }
+            node
+        };
+        let events = Arc::new(Mutex::new(Vec::new()));
+        let app_context = AppContext::new(None);
+        let mut adapter = Adapter::new(
+            &app_context,
+            StateEventRecorder(events.clone()),
+            tree_of(vec![
+                (NodeId(1), combo(Some(false))),
+                (NodeId(2), combo(None)),
+            ]),
+            false,
+            WindowBounds::default(),
+            NoOpActionHandler,
+        );
+        let collapsed = platform_child(&adapter, 0).state();
+        assert!(collapsed.contains(State::Expandable));
+        assert!(!collapsed.contains(State::Expanded));
+        let plain = platform_child(&adapter, 1).state();
+        assert!(!plain.contains(State::Expandable));
+        assert!(!plain.contains(State::Expanded));
+
+        adapter.update(update(vec![(NodeId(1), combo(Some(true)))]));
+        let expanded = platform_child(&adapter, 0).state();
+        assert!(expanded.contains(State::Expandable | State::Expanded));
+        assert_eq!(*events.lock().unwrap(), [(State::Expanded, true)]);
+
+        adapter.update(update(vec![(NodeId(1), combo(Some(false)))]));
+        assert!(
+            !platform_child(&adapter, 0)
+                .state()
+                .contains(State::Expanded)
+        );
+        assert_eq!(
+            *events.lock().unwrap(),
+            [(State::Expanded, true), (State::Expanded, false)]
+        );
+    }
+
+    struct StateEventRecorder(Arc<Mutex<Vec<(State, bool)>>>);
+    impl AdapterCallback for StateEventRecorder {
+        fn register_interfaces(&self, _: &Adapter, _: FullNodeId, _: InterfaceSet) {}
+        fn unregister_interfaces(&self, _: &Adapter, _: FullNodeId, _: InterfaceSet) {}
+        fn emit_event(&self, _: &Adapter, event: Event) {
+            if let Event::Object {
+                event: crate::ObjectEvent::StateChanged(state, value),
+                ..
+            } = event
+            {
+                self.0.lock().unwrap().push((state, value));
+            }
+        }
     }
 
     struct ValueEventCounter(Arc<Mutex<usize>>);

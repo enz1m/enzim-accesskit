@@ -11,7 +11,7 @@
 ## Changes
 
 - Keep AT-SPI adapter registrations ordered and withdraw their interfaces on removal.
-- Expose AT-SPI relations, busy state, disabled state, and editable text.
+- Expose AT-SPI relations, busy, disabled and expansion states, and editable text.
 - Bind virtual text providers to a window's adapter, tree, and node, and preserve
   refusal classes over D-Bus.
 - Match the zbus executor to the selected runtime and encode cache signal

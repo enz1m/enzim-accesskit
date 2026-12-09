@@ -377,6 +377,14 @@ impl NodeWrapper<'_> {
             _ => {}
         }
 
+        // enzUI: a control that opens a popup or disclosure reports whether it is open.
+        if let Some(expanded) = state.data().is_expanded() {
+            atspi_state.insert(State::Expandable);
+            if expanded {
+                atspi_state.insert(State::Expanded);
+            }
+        }
+
         if state.is_read_only_supported() && state.is_read_only_or_disabled() {
             atspi_state.insert(State::ReadOnly);
         }
