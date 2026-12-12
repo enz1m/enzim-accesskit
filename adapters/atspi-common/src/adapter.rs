@@ -455,7 +455,7 @@ impl Adapter {
     }
 
     fn register_tree(&self) {
-        let (adapter_index, root_id, objects_to_add) = {
+        let (adapter_index, root_id, objects_to_add, announcements) = {
             let tree = self.context.read_tree();
             let tree_state = tree.state();
             let mut app_context = self.context.write_app_context();
@@ -464,7 +464,29 @@ impl Adapter {
             let adapter_index = app_context.adapter_index(self.id).unwrap();
             let root = tree_state.root();
             let root_id = root.id();
-            (adapter_index, root_id, interface_roster(root))
+            let roster = interface_roster(root);
+            // A transient window may already contain the complete message at
+            // registration. Announce its explicit region once, not every child
+            // inheriting its politeness or the contents of a live document.
+            let announcements = roster
+                .iter()
+                .filter_map(|(id, _)| {
+                    let node = tree_state.node_by_id(*id)?;
+                    if !matches!(node.role(), Role::Status | Role::Alert | Role::ListBox)
+                        || node.data().live().is_none()
+                    {
+                        return None;
+                    }
+                    let wrapper = NodeWrapper(&node);
+                    let live = wrapper.live();
+                    if live == Politeness::None {
+                        return None;
+                    }
+                    let name = wrapper.name().filter(|s| !s.trim().is_empty())?;
+                    Some((*id, ObjectEvent::Announcement(name, live)))
+                })
+                .collect::<Vec<_>>();
+            (adapter_index, root_id, roster, announcements)
         };
 
         for (id, interfaces) in objects_to_add {
@@ -472,6 +494,9 @@ impl Adapter {
             if id == root_id {
                 self.window_created(adapter_index, id);
             }
+        }
+        for (id, event) in announcements {
+            self.emit_object_event(id, event);
         }
     }
 
@@ -1041,6 +1066,66 @@ mod tests {
         assert_eq!(
             *events.lock().unwrap(),
             [(State::Expanded, true), (State::Expanded, false)]
+        );
+    }
+
+    #[test]
+    fn transient_regions_speak_on_registration_without_echoing_descendants() {
+        use accesskit::Live;
+        use atspi_common::Politeness;
+
+        struct Recorder(Arc<Mutex<Vec<(String, Politeness)>>>);
+        impl AdapterCallback for Recorder {
+            fn register_interfaces(&self, _: &Adapter, _: FullNodeId, _: InterfaceSet) {}
+            fn unregister_interfaces(&self, _: &Adapter, _: FullNodeId, _: InterfaceSet) {}
+            fn emit_event(&self, _: &Adapter, event: Event) {
+                if let Event::Object {
+                    event: crate::ObjectEvent::Announcement(name, live),
+                    ..
+                } = event
+                {
+                    self.0.lock().unwrap().push((name, live));
+                }
+            }
+        }
+        let messages = Arc::new(Mutex::new(Vec::new()));
+        let mut region = with_children(Role::Status, &[NodeId(5)]);
+        region.set_live(Live::Polite);
+        region.set_label("Downloaded");
+        let mut child = Node::new(Role::Button);
+        child.set_label("Dismiss");
+        let mut alert = Node::new(Role::Alert);
+        alert.set_live(Live::Assertive);
+        alert.set_label("Disconnected");
+        let mut choices = Node::new(Role::ListBox);
+        choices.set_live(Live::Polite);
+        choices.set_label("Text, 2 of 2");
+        let mut silent = Node::new(Role::Status);
+        silent.set_live(Live::Off);
+        silent.set_label("History");
+        let mut tree = tree_of(vec![
+            (NodeId(1), region.clone()),
+            (NodeId(2), alert),
+            (NodeId(3), choices),
+            (NodeId(4), silent),
+        ]);
+        tree.nodes.push((NodeId(5), child));
+        let mut adapter = Adapter::new(
+            &AppContext::new(None),
+            Recorder(messages.clone()),
+            tree,
+            false,
+            WindowBounds::default(),
+            NoOpActionHandler,
+        );
+        adapter.update(update(vec![(NodeId(1), region)]));
+        assert_eq!(
+            *messages.lock().unwrap(),
+            [
+                ("Downloaded".into(), Politeness::Polite),
+                ("Disconnected".into(), Politeness::Assertive),
+                ("Text, 2 of 2".into(), Politeness::Polite)
+            ]
         );
     }
 
