@@ -428,6 +428,20 @@ impl NodeWrapper<'_> {
 
     fn attributes(&self) -> HashMap<&'static str, String> {
         let mut attributes = HashMap::new();
+        // Expose both the local declaration and the effective live region.
+        // An explicit off boundary must suppress an ancestor's politeness.
+        let politeness = |live| match live {
+            Live::Off => "off",
+            Live::Polite => "polite",
+            Live::Assertive => "assertive",
+        };
+        if let Some(live) = self.0.data().live() {
+            attributes.insert("live", politeness(live).to_owned());
+        }
+        let live = self.0.live();
+        if live != Live::Off {
+            attributes.insert("container-live", politeness(live).to_owned());
+        }
         if let Some(placeholder) = self.placeholder() {
             attributes.insert("placeholder-text", placeholder.to_string());
         }

@@ -968,6 +968,36 @@ mod tests {
     }
 
     #[test]
+    fn live_attributes_follow_inheritance_and_explicit_off() {
+        use accesskit::Live;
+
+        let mut region = with_children(Role::Status, &[NodeId(2), NodeId(3)]);
+        region.set_live(Live::Polite);
+        let mut muted = Node::new(Role::Button);
+        muted.set_live(Live::Off);
+        let mut tree = tree_of(vec![(NodeId(1), region.clone())]);
+        tree.nodes.push((NodeId(2), Node::new(Role::Button)));
+        tree.nodes.push((NodeId(3), muted));
+        let (mut adapter, _) = build(tree);
+        let status = platform_child(&adapter, 0);
+        let child = |index| adapter.platform_node(status.child_at_index(index).unwrap().unwrap());
+        let inherited = child(0);
+        let muted = child(1);
+        assert_eq!(status.attributes().unwrap()["live"], "polite");
+        assert!(!inherited.attributes().unwrap().contains_key("live"));
+        assert_eq!(inherited.attributes().unwrap()["container-live"], "polite");
+        assert_eq!(muted.attributes().unwrap()["live"], "off");
+        assert!(!muted.attributes().unwrap().contains_key("container-live"));
+
+        region.set_live(Live::Assertive);
+        adapter.update(update(vec![(NodeId(1), region)]));
+        assert_eq!(
+            inherited.attributes().unwrap()["container-live"],
+            "assertive"
+        );
+    }
+
+    #[test]
     fn expansion_is_a_state_and_changes_emit_state_events() {
         let combo = |expanded: Option<bool>| {
             let mut node = Node::new(Role::ComboBox);
