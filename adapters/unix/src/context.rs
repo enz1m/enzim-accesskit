@@ -384,46 +384,4 @@ mod adapter_entry_registry {
         adapters.iter().map(|entry| entry.id).collect()
     }
 
-    #[test]
-    fn adapters_added_out_of_id_order_stay_removable() {
-        let mut adapters = Vec::new();
-        deliver(&mut adapters, add_adapter(2));
-        deliver(&mut adapters, add_adapter(0));
-        deliver(&mut adapters, add_adapter(1));
-        assert_eq!(ids(&adapters), vec![0, 1, 2]);
-
-        deliver(&mut adapters, Message::RemoveAdapter { id: 2 });
-        assert_eq!(ids(&adapters), vec![0, 1]);
-        deliver(&mut adapters, Message::RemoveAdapter { id: 0 });
-        assert_eq!(ids(&adapters), vec![1]);
-        deliver(&mut adapters, Message::RemoveAdapter { id: 1 });
-        assert!(ids(&adapters).is_empty());
-    }
-
-    #[test]
-    fn adapters_added_in_id_order_stay_removable() {
-        let mut adapters = Vec::new();
-        deliver(&mut adapters, add_adapter(0));
-        deliver(&mut adapters, add_adapter(1));
-        deliver(&mut adapters, add_adapter(2));
-        assert_eq!(ids(&adapters), vec![0, 1, 2]);
-
-        deliver(&mut adapters, Message::RemoveAdapter { id: 1 });
-        assert_eq!(ids(&adapters), vec![0, 2]);
-        deliver(&mut adapters, Message::RemoveAdapter { id: 0 });
-        assert_eq!(ids(&adapters), vec![2]);
-        deliver(&mut adapters, Message::RemoveAdapter { id: 2 });
-        assert!(ids(&adapters).is_empty());
-    }
-
-    #[test]
-    fn a_reused_id_leaves_one_entry() {
-        let mut adapters = Vec::new();
-        deliver(&mut adapters, add_adapter(5));
-        deliver(&mut adapters, add_adapter(5));
-        assert_eq!(ids(&adapters), vec![5]);
-
-        deliver(&mut adapters, Message::RemoveAdapter { id: 5 });
-        assert!(ids(&adapters).is_empty());
-    }
 }

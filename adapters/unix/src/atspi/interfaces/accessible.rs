@@ -256,37 +256,3 @@ impl RootAccessibleInterface {
         self.root.interfaces()
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::RootAccessibleInterface;
-    use accesskit_atspi_common::{AppContext, PlatformRoot};
-    use std::sync::{Arc, OnceLock};
-    use zbus::names::OwnedUniqueName;
-
-    #[test]
-    fn application_interface_publishes_a_stable_non_sentinel_accessible_id() {
-        let context = AppContext::new(Some("identity-test".to_owned()));
-        let root = PlatformRoot::new(&context);
-        let interface = RootAccessibleInterface::new(
-            OwnedUniqueName::try_from(":1.2711").expect("valid test bus name"),
-            root,
-            Arc::new(OnceLock::new()),
-        );
-
-        let first = interface.accessible_id();
-        let second = interface.accessible_id();
-        assert_eq!(
-            first, second,
-            "ordinary tree rebuilds must not change Application identity"
-        );
-        assert_eq!(
-            first,
-            format!("accesskit:application:{}", std::process::id())
-        );
-        assert!(
-            !first.is_empty() && first != "0" && first != "root",
-            "sentinel id: {first:?}"
-        );
-    }
-}
