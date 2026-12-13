@@ -350,7 +350,6 @@ impl TextInterface {
 #[cfg(test)]
 mod virtual_text_dbus_tests {
     use super::*;
-    use crate::atspi::interfaces::EditableTextInterface;
     use crate::virtual_text::{
         self, Cancellation, VirtualTextProvider, VirtualTextRange, VirtualTextSummary,
     };
@@ -364,179 +363,8 @@ mod virtual_text_dbus_tests {
     use atspi::InterfaceSet;
     use std::ops::Range;
     use std::os::unix::net::UnixStream;
-    use std::sync::{Arc, Mutex};
+    use std::sync::Arc;
     use zbus::connection::Builder;
-
-    #[derive(Debug)]
-    struct Document(Mutex<(u64, String, Option<u64>, u64)>);
-
-    impl Document {
-        fn new(value: &str) -> Self {
-            Self(Mutex::new((1, value.to_owned(), None, 0)))
-        }
-    }
-
-    impl VirtualTextProvider for Document {
-        fn summary(&self) -> Result<VirtualTextSummary, VirtualTextError> {
-            let state = self.0.lock().map_err(|_| VirtualTextError::Unavailable)?;
-            Ok(VirtualTextSummary {
-                document: 2677,
-                revision: state.0,
-                bytes: state.1.len() as u64,
-                characters: state.1.chars().count() as u64,
-                selection_anchor: state.2,
-                selection_focus: state.3,
-                read_only: false,
-            })
-        }
-
-        fn read(
-            &self,
-            document: u128,
-            revision: u64,
-            characters: Range<u64>,
-            cancellation: &Cancellation,
-        ) -> Result<VirtualTextRange, VirtualTextError> {
-            if cancellation.is_cancelled() {
-                return Err(VirtualTextError::Cancelled);
-            }
-            if characters == (0..1) {
-                return Err(VirtualTextError::ByteBudget {
-                    requested: 13,
-                    limit: 12,
-                });
-            }
-            if characters == (1..2) {
-                return Err(VirtualTextError::CharacterBudget {
-                    requested: 13,
-                    limit: 12,
-                });
-            }
-            if characters == (2..3) {
-                return Err(VirtualTextError::RunBudget {
-                    requested: 2,
-                    limit: 1,
-                });
-            }
-            if characters == (3..4) {
-                return Err(VirtualTextError::StaleRevision {
-                    requested: revision,
-                    current: revision.saturating_add(1),
-                });
-            }
-            if characters == (4..5) {
-                return Err(VirtualTextError::Cancelled);
-            }
-            let state = self.0.lock().map_err(|_| VirtualTextError::Unavailable)?;
-            if document != 2677 {
-                return Err(VirtualTextError::WrongDocument);
-            }
-            if revision != state.0 {
-                return Err(VirtualTextError::StaleRevision {
-                    requested: revision,
-                    current: state.0,
-                });
-            }
-            let count = usize::try_from(characters.end.saturating_sub(characters.start))
-                .map_err(|_| VirtualTextError::Range)?;
-            if count > 12 {
-                return Err(VirtualTextError::CharacterBudget {
-                    requested: count,
-                    limit: 12,
-                });
-            }
-            let value: String = state
-                .1
-                .chars()
-                .skip(characters.start as usize)
-                .take(count)
-                .collect();
-            if value.chars().count() != count {
-                return Err(VirtualTextError::Range);
-            }
-            Ok(VirtualTextRange {
-                document,
-                revision,
-                characters,
-                character_lengths: value.chars().map(|ch| ch.len_utf8() as u8).collect(),
-                value,
-            })
-        }
-
-        fn set_selection(
-            &self,
-            _document: u128,
-            revision: u64,
-            anchor: Option<u64>,
-            focus: u64,
-            cancellation: &Cancellation,
-        ) -> Result<u64, VirtualTextError> {
-            if cancellation.is_cancelled() {
-                return Err(VirtualTextError::Cancelled);
-            }
-            let mut state = self.0.lock().map_err(|_| VirtualTextError::Unavailable)?;
-            if revision != state.0 {
-                return Err(VirtualTextError::StaleRevision {
-                    requested: revision,
-                    current: state.0,
-                });
-            }
-            if focus > state.1.chars().count() as u64
-                || anchor.is_some_and(|value| value > state.1.chars().count() as u64)
-            {
-                return Err(VirtualTextError::Range);
-            }
-            state.2 = anchor;
-            state.3 = focus;
-            Ok(state.0)
-        }
-
-        fn replace(
-            &self,
-            _document: u128,
-            revision: u64,
-            characters: Range<u64>,
-            value: &str,
-            cancellation: &Cancellation,
-        ) -> Result<u64, VirtualTextError> {
-            if cancellation.is_cancelled() {
-                return Err(VirtualTextError::Cancelled);
-            }
-            if value == "READONLY" {
-                return Err(VirtualTextError::ReadOnly);
-            }
-            if value.len() > 12 {
-                return Err(VirtualTextError::ReplacementBudget {
-                    requested: value.len(),
-                    limit: 12,
-                });
-            }
-            let mut state = self.0.lock().map_err(|_| VirtualTextError::Unavailable)?;
-            if revision != state.0 {
-                return Err(VirtualTextError::StaleRevision {
-                    requested: revision,
-                    current: state.0,
-                });
-            }
-            let char_count = state.1.chars().count() as u64;
-            if characters.start > characters.end || characters.end > char_count {
-                return Err(VirtualTextError::Range);
-            }
-            let byte_at = |value: &str, character: u64| {
-                value
-                    .char_indices()
-                    .nth(character as usize)
-                    .map_or(value.len(), |(byte, _)| byte)
-            };
-            let start = byte_at(&state.1, characters.start);
-            let end = byte_at(&state.1, characters.end);
-            state.1.replace_range(start..end, value);
-            state.0 += 1;
-            state.2 = None;
-            state.3 = characters.start + value.chars().count() as u64;
-            Ok(state.0)
-        }
-    }
 
     #[derive(Debug)]
     struct BlockingDocument {
@@ -682,13 +510,6 @@ mod virtual_text_dbus_tests {
             )
             .await?;
         reply.body().deserialize()
-    }
-
-    fn assert_remote_error_name(error: zbus::Error, expected: &str) {
-        match error {
-            zbus::Error::MethodError(name, _, _) => assert_eq!(name.as_str(), expected),
-            other => panic!("expected remote D-Bus error {expected}, got {other:?}"),
-        }
     }
 
     #[test]

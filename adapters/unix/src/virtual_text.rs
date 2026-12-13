@@ -589,10 +589,7 @@ impl VirtualTextUnixConsumer {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use accesskit::{ActionHandler, ActionRequest, Node, Role, TreeInfo, TreeUpdate};
-    use accesskit_atspi_common::{
-        Adapter, AdapterCallback, AppContext, Event, WindowBounds, next_adapter_id,
-    };
+    use accesskit_atspi_common::next_adapter_id;
     use std::sync::Mutex;
 
     #[derive(Debug)]
@@ -739,59 +736,6 @@ mod tests {
             state.0 += 1;
             Ok(state.0)
         }
-    }
-
-    struct NoOpAction;
-    impl ActionHandler for NoOpAction {
-        fn do_action(&mut self, _request: ActionRequest) {}
-    }
-
-    struct Observe;
-    impl AdapterCallback for Observe {
-        fn register_interfaces(&self, adapter: &Adapter, id: FullNodeId, interfaces: InterfaceSet) {
-            let _ = observe_platform_node(adapter.platform_node(id), interfaces);
-        }
-
-        fn unregister_interfaces(
-            &self,
-            adapter: &Adapter,
-            id: FullNodeId,
-            interfaces: InterfaceSet,
-        ) {
-            unobserve_platform_interfaces(adapter.id(), id, interfaces);
-        }
-
-        fn emit_event(&self, _adapter: &Adapter, _event: Event) {}
-    }
-
-    fn make_adapter(
-        adapter_id: usize,
-        local_node: LocalNodeId,
-        provider: Arc<dyn VirtualTextProvider>,
-    ) -> (Adapter, VirtualTextRegistration) {
-        let registration =
-            register_virtual_text_provider(adapter_id, TreeId::ROOT, local_node, &provider)
-                .unwrap();
-        let mut node = Node::new(Role::TextInput);
-        node.set_label("virtual document");
-        let update = TreeUpdate {
-            nodes: vec![(local_node, node)],
-            tree: Some(TreeInfo::new(local_node)),
-            tree_id: TreeId::ROOT,
-            focus: local_node,
-        };
-        let context = AppContext::new(None);
-        let _scope = TreeUpdateScope::enter(adapter_id, TreeId::ROOT);
-        let adapter = Adapter::with_id(
-            adapter_id,
-            &context,
-            Observe,
-            update,
-            true,
-            WindowBounds::default(),
-            NoOpAction,
-        );
-        (adapter, registration)
     }
 
     #[test]

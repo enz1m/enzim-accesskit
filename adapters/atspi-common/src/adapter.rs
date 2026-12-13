@@ -655,10 +655,9 @@ mod tests {
     use super::Adapter;
     use crate::{AdapterCallback, AppContext, CacheEvent, Event, InterfaceSet, WindowBounds};
     use accesskit::{
-        Action, ActionHandler, ActionRequest, Node, NodeId, Role, TreeId, TreeInfo, TreeUpdate,
+        ActionHandler, ActionRequest, Node, NodeId, Role, TreeId, TreeInfo, TreeUpdate,
     };
     use accesskit_consumer::FullNodeId;
-    use atspi_common::State;
     use std::sync::{Arc, Mutex};
 
     #[derive(Clone, Copy, Debug, PartialEq)]
@@ -855,67 +854,4 @@ mod tests {
         assert_eq!(ops.len(), 1);
         assert!(matches!(ops[0], CacheOp::Removed(_)));
     }
-    fn node_with_actions(role: Role, actions: &[Action]) -> Node {
-        let mut node = Node::new(role);
-        for action in actions {
-            node.add_action(*action);
-        }
-        node
-    }
-
-    fn platform_child(adapter: &Adapter, index: usize) -> crate::PlatformNode {
-        let root = adapter.platform_node(adapter.root_id());
-        let id = root.child_at_index(index).unwrap().unwrap();
-        adapter.platform_node(id)
-    }
-
-    fn tree_of(nodes: Vec<(NodeId, Node)>) -> TreeUpdate {
-        let children: Vec<NodeId> = nodes.iter().map(|(id, _)| *id).collect();
-        let mut all = vec![(NodeId(0), with_children(Role::Window, &children))];
-        all.extend(nodes);
-        TreeUpdate {
-            nodes: all,
-            tree: Some(TreeInfo::new(NodeId(0))),
-            tree_id: TreeId::ROOT,
-            focus: NodeId(0),
-        }
-    }
-
-    struct RecordingActionHandler(Arc<Mutex<Vec<ActionRequest>>>);
-    impl ActionHandler for RecordingActionHandler {
-        fn do_action(&mut self, request: ActionRequest) {
-            self.0.lock().unwrap().push(request);
-        }
-    }
-
-    struct StateEventRecorder(Arc<Mutex<Vec<(State, bool)>>>);
-    impl AdapterCallback for StateEventRecorder {
-        fn register_interfaces(&self, _: &Adapter, _: FullNodeId, _: InterfaceSet) {}
-        fn unregister_interfaces(&self, _: &Adapter, _: FullNodeId, _: InterfaceSet) {}
-        fn emit_event(&self, _: &Adapter, event: Event) {
-            if let Event::Object {
-                event: crate::ObjectEvent::StateChanged(state, value),
-                ..
-            } = event
-            {
-                self.0.lock().unwrap().push((state, value));
-            }
-        }
-    }
-
-    struct ValueEventCounter(Arc<Mutex<usize>>);
-    impl AdapterCallback for ValueEventCounter {
-        fn register_interfaces(&self, _: &Adapter, _: FullNodeId, _: InterfaceSet) {}
-        fn unregister_interfaces(&self, _: &Adapter, _: FullNodeId, _: InterfaceSet) {}
-        fn emit_event(&self, _: &Adapter, event: Event) {
-            if let Event::Object {
-                event: crate::ObjectEvent::PropertyChanged(crate::Property::Value(_)),
-                ..
-            } = event
-            {
-                *self.0.lock().unwrap() += 1;
-            }
-        }
-    }
-
 }
