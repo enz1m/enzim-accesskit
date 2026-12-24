@@ -233,11 +233,11 @@ impl TreeChangeHandler for EventGenerator {
         if let Some(true) = node.is_selected() {
             self.enqueue_selected_rows_change_if_needed(node);
         }
-        if let Some(label) = NodeWrapper(node).label() {
-            if node.live() != Live::Off {
-                self.events
-                    .push(QueuedEvent::live_region_announcement(label, node.live()));
-            }
+        if let Some(label) = NodeWrapper(node).label()
+            && node.live() != Live::Off
+        {
+            self.events
+                .push(QueuedEvent::live_region_announcement(label, node.live()));
         }
     }
 
@@ -268,11 +268,13 @@ impl TreeChangeHandler for EventGenerator {
             });
         }
         let new_value = new_wrapper.value();
-        if old_wrapper.value() != new_value {
-            if !new_node.is_focused() && new_value.is_some_and(|v| matches!(v, Value::Bool(_))) {
-                // Bool value changed event for the focused node must come last
+        if old_wrapper.value() != new_value
+            || old_wrapper.value_description() != new_wrapper.value_description()
+        {
+            if !new_node.is_focused() && new_value.is_some_and(|v| matches!(v, Value::Toggled(_))) {
+                // Toggled value changed event for the focused node must come last
                 // in order for VoiceOver to announce it. Otherwise, if we raise
-                // bool value changed events for other nodes after this one, VoiceOver
+                // toggled value changed events for other nodes after this one, VoiceOver
                 // will announce them instead.
                 self.events.insert(
                     0,
@@ -297,17 +299,16 @@ impl TreeChangeHandler for EventGenerator {
                 notification: unsafe { NSAccessibilitySelectedTextChangedNotification },
             });
         }
-        if let Some(new_label) = new_wrapper.label() {
-            if new_node.live() != Live::Off
-                && (Some(&new_label) != old_wrapper.label().as_ref()
-                    || new_node.live() != old_node.live()
-                    || old_filter_result != FilterResult::Include)
-            {
-                self.events.push(QueuedEvent::live_region_announcement(
-                    new_label,
-                    new_node.live(),
-                ));
-            }
+        if let Some(new_label) = new_wrapper.label()
+            && new_node.live() != Live::Off
+            && (Some(&new_label) != old_wrapper.label().as_ref()
+                || new_node.live() != old_node.live()
+                || old_filter_result != FilterResult::Include)
+        {
+            self.events.push(QueuedEvent::live_region_announcement(
+                new_label,
+                new_node.live(),
+            ));
         }
         if new_node.is_selected() != old_node.is_selected()
             || (old_filter_result != FilterResult::Include && new_node.is_selected() == Some(true))

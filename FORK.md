@@ -2,7 +2,7 @@
 
 - Upstream: https://github.com/AccessKit/accesskit
 - Base: `c88605b96d04431f9c3c792464a0f2f253480e94`, with upstream `main`
-  merged in through `0977e030f2c162d52ec844335a5ea454b2cb4326`
+  merged in through `e3d1bcfb7e71853f182666d8bd9d8c4cdc0bad63`
   (accesskit 0.25, accesskit_winit 0.34, accesskit_unix 0.24).
   Upstream history is merged, never rebased.
 - Branch: `enzim`; crate names and upstream ancestry are unchanged.

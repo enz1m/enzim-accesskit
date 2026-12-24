@@ -1,6 +1,6 @@
 [package]
 name = "accesskit_ios"
-version = "0.2.2"
+version = "0.3.0"
 authors.workspace = true
 license.workspace = true
 description = "AccessKit UI accessibility infrastructure: iOS adapter"
@@ -17,7 +17,7 @@ default-target = "aarch64-apple-ios"
 
 [dependencies]
 accesskit = { version = "0.25.2", path = "../../accesskit" }
-accesskit_consumer = { version = "0.39.2", path = "../../accesskit_consumer" }
+accesskit_consumer = { version = "0.39.3", path = "../../accesskit_consumer" }
 hashbrown.workspace = true
 objc2 = "0.5.1"
 objc2-foundation = { version = "0.2.0", features = [
@@ -25,19 +25,29 @@ objc2-foundation = { version = "0.2.0", features = [
     "NSAttributedString",
     "NSDictionary",
     "NSNotification",
+    "NSRange",
     "NSString",
     "NSValue",
     "NSThread",
+    "NSZone",
 ] }
 objc2-ui-kit = { version = "0.2.0", features = [
+    "NSAttributedString",
+    "NSText",
     "UIAccessibility",
     "UIAccessibilityConstants",
     "UIAccessibilityContainer",
     "UIAccessibilityElement",
     "UIAccessibilityIdentification",
+    "UIColor",
+    "UIFont",
+    "UIFontDescriptor",
     "UIGeometry",
+    "UIInterface",
     "UIResponder",
     "UIScreen",
+    "UITextInput",
+    "UITextInputTraits",
     "UIView",
     "UIViewController",
     "UIWindow",
@@ -46,13 +56,28 @@ objc2-ui-kit = { version = "0.2.0", features = [
 [dev-dependencies]
 example_common = { path = "../../example_common" }
 libtest-mimic = "0.8.2"
-objc2-foundation = { version = "0.2.0", features = ["NSObjCRuntime", "NSRunLoop"] }
+objc2-foundation = { version = "0.2.0", features = [
+    "NSEnumerator",
+    "NSObjCRuntime",
+    "NSRange",
+    "NSRunLoop",
+    "NSZone",
+] }
 objc2-ui-kit = { version = "0.2.0", features = [
+    "NSAttributedString",
+    "NSText",
     "UIApplication",
     "UIColor",
+    "UIControl",
+    "UIFont",
+    "UIFontDescriptor",
+    "UIInterface",
     "UIScene",
     "UISceneOptions",
     "UISceneSession",
+    "UITextField",
+    "UITextInput",
+    "UITextInputTraits",
     "UIWindowScene",
 ] }
 

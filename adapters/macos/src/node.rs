@@ -301,9 +301,9 @@ pub(crate) fn can_be_focused(node: &NodeRef) -> bool {
 
 #[derive(PartialEq)]
 pub(crate) enum Value {
-    Bool(bool),
     Number(f64),
     String(String),
+    Toggled(Toggled),
 }
 
 pub(crate) struct NodeWrapper<'a>(pub(crate) &'a NodeRef<'a>);
@@ -341,19 +341,38 @@ impl NodeWrapper<'_> {
         self.0.placeholder()
     }
 
+    fn supports_range_value(&self) -> bool {
+        match self.0.role() {
+            Role::Meter
+            | Role::ProgressIndicator
+            | Role::ScrollBar
+            | Role::Slider
+            | Role::SpinButton => true,
+            // Only a focusable splitter can be moved.
+            Role::Splitter => self.0.is_focusable(&filter),
+            _ => false,
+        }
+    }
+
     pub(crate) fn value(&self) -> Option<Value> {
         if let Some(toggled) = self.0.toggled() {
-            return Some(Value::Bool(toggled != Toggled::False));
+            return Some(Value::Toggled(toggled));
         }
         if self.0.role() == Role::Tab {
             // On Mac, tabs are exposed as radio buttons, and are treated as checkable.
             // Also, `Node::is_selected` is mapped to checked via `accessibilityValue`.
-            return Some(Value::Bool(self.0.is_selected().unwrap_or(false)));
+            return Some(Value::Toggled(self.0.is_selected().unwrap_or(false).into()));
         }
-        if label_is_exposed_in_value(self.0.role()) {
-            if let Some(label) = self.0.label() {
-                return Some(Value::String(label));
-            }
+        if label_is_exposed_in_value(self.0.role())
+            && let Some(label) = self.0.label()
+        {
+            return Some(Value::String(label));
+        }
+        // The text of a range value goes in its description instead.
+        if self.supports_range_value()
+            && let Some(value) = self.0.numeric_value()
+        {
+            return Some(Value::Number(value));
         }
         if let Some(value) = self.0.value() {
             return Some(Value::String(value));
@@ -362,6 +381,14 @@ impl NodeWrapper<'_> {
             return Some(Value::Number(value));
         }
         None
+    }
+
+    pub(crate) fn value_description(&self) -> Option<String> {
+        if self.supports_range_value() {
+            self.0.value()
+        } else {
+            None
+        }
     }
 
     pub(crate) fn supports_text_ranges(&self) -> bool {
@@ -563,8 +590,13 @@ declare_class!(
             self.resolve(|node| {
                 let wrapper = NodeWrapper(node);
                 wrapper.value().map(|value| match value {
-                    Value::Bool(value) => {
-                        Id::into_super(Id::into_super(NSNumber::new_bool(value)))
+                    Value::Toggled(toggled) => {
+                        let value = match toggled {
+                            Toggled::False => 0,
+                            Toggled::True => 1,
+                            Toggled::Mixed => 2,
+                        };
+                        Id::into_super(Id::into_super(NSNumber::new_i32(value)))
                     }
                     Value::Number(value) => {
                         Id::into_super(Id::into_super(NSNumber::new_f64(value)))
@@ -602,6 +634,15 @@ declare_class!(
                     }
                 });
             }
+        }
+
+        #[method_id(accessibilityValueDescription)]
+        fn value_description(&self) -> Option<Id<NSString>> {
+            self.resolve(|node| {
+                let wrapper = NodeWrapper(node);
+                wrapper.value_description().map(|description| NSString::from_str(&description))
+            })
+            .flatten()
         }
 
         #[method_id(accessibilityMinValue)]
@@ -664,27 +705,27 @@ declare_class!(
         fn set_focused(&self, focused: bool) {
             self.resolve_with_context(|node, tree, context| {
                 if focused {
-                    if node.is_focusable(&filter) {
-                        if let Some((target_node, target_tree)) = tree.state().locate_node(node.id()) {
-                            context.do_action(ActionRequest {
-                                action: Action::Focus,
-                                target_tree,
-                                target_node,
-                                data: None,
-                            });
-                        }
+                    if node.is_focusable(&filter)
+                        && let Some((target_node, target_tree)) = tree.state().locate_node(node.id())
+                    {
+                        context.do_action(ActionRequest {
+                            action: Action::Focus,
+                            target_tree,
+                            target_node,
+                            data: None,
+                        });
                     }
                 } else {
                     let root = tree.state().root();
-                    if root.is_focusable(&filter) {
-                        if let Some((target_node, target_tree)) = tree.state().locate_node(root.id()) {
-                            context.do_action(ActionRequest {
-                                action: Action::Focus,
-                                target_tree,
-                                target_node,
-                                data: None,
-                            });
-                        }
+                    if root.is_focusable(&filter)
+                        && let Some((target_node, target_tree)) = tree.state().locate_node(root.id())
+                    {
+                        context.do_action(ActionRequest {
+                            action: Action::Focus,
+                            target_tree,
+                            target_node,
+                            data: None,
+                        });
                     }
                 }
             });
@@ -694,15 +735,15 @@ declare_class!(
         fn press(&self) -> bool {
             self.resolve_with_context(|node, tree, context| {
                 let clickable = node.is_clickable(&filter);
-                if clickable {
-                    if let Some((target_node, target_tree)) = tree.state().locate_node(node.id()) {
-                        context.do_action(ActionRequest {
-                            action: Action::Click,
-                            target_tree,
-                            target_node,
-                            data: None,
-                        });
-                    }
+                if clickable
+                    && let Some((target_node, target_tree)) = tree.state().locate_node(node.id())
+                {
+                    context.do_action(ActionRequest {
+                        action: Action::Click,
+                        target_tree,
+                        target_node,
+                        data: None,
+                    });
                 }
                 clickable
             })
@@ -713,15 +754,15 @@ declare_class!(
         fn increment(&self) -> bool {
             self.resolve_with_context(|node, tree, context| {
                 let supports_increment = node.supports_increment(&filter);
-                if supports_increment {
-                    if let Some((target_node, target_tree)) = tree.state().locate_node(node.id()) {
-                        context.do_action(ActionRequest {
-                            action: Action::Increment,
-                            target_tree,
-                            target_node,
-                            data: None,
-                        });
-                    }
+                if supports_increment
+                    && let Some((target_node, target_tree)) = tree.state().locate_node(node.id())
+                {
+                    context.do_action(ActionRequest {
+                        action: Action::Increment,
+                        target_tree,
+                        target_node,
+                        data: None,
+                    });
                 }
                 supports_increment
             })
@@ -732,15 +773,15 @@ declare_class!(
         fn decrement(&self) -> bool {
             self.resolve_with_context(|node, tree, context| {
                 let supports_decrement = node.supports_decrement(&filter);
-                if supports_decrement {
-                    if let Some((target_node, target_tree)) = tree.state().locate_node(node.id()) {
-                        context.do_action(ActionRequest {
-                            action: Action::Decrement,
-                            target_tree,
-                            target_node,
-                            data: None,
-                        });
-                    }
+                if supports_decrement
+                    && let Some((target_node, target_tree)) = tree.state().locate_node(node.id())
+                {
+                    context.do_action(ActionRequest {
+                        action: Action::Decrement,
+                        target_tree,
+                        target_node,
+                        data: None,
+                    });
                 }
                 supports_decrement
             })
@@ -767,11 +808,11 @@ declare_class!(
         #[method_id(accessibilitySelectedText)]
         fn selected_text(&self) -> Option<Id<NSString>> {
             self.resolve(|node| {
-                if node.supports_text_ranges() {
-                    if let Some(range) = node.text_selection() {
-                        let text = range.text();
-                        return Some(NSString::from_str(&text));
-                    }
+                if node.supports_text_ranges()
+                    && let Some(range) = node.text_selection()
+                {
+                    let text = range.text();
+                    return Some(NSString::from_str(&text));
                 }
                 None
             })
@@ -781,10 +822,10 @@ declare_class!(
         #[method(accessibilitySelectedTextRange)]
         fn selected_text_range(&self) -> NSRange {
             self.resolve(|node| {
-                if node.supports_text_ranges() {
-                    if let Some(range) = node.text_selection() {
-                        return to_ns_range(&range);
-                    }
+                if node.supports_text_ranges()
+                    && let Some(range) = node.text_selection()
+                {
+                    return to_ns_range(&range);
                 }
                 NSRange::new(0, 0)
             })
@@ -794,10 +835,10 @@ declare_class!(
         #[method(accessibilityInsertionPointLineNumber)]
         fn insertion_point_line_number(&self) -> NSInteger {
             self.resolve(|node| {
-                if node.supports_text_ranges() {
-                    if let Some(pos) = node.text_selection_focus() {
-                        return pos.to_line_index() as _;
-                    }
+                if node.supports_text_ranges()
+                    && let Some(pos) = node.text_selection_focus()
+                {
+                    return pos.to_line_index() as _;
                 }
                 0
             })
@@ -807,10 +848,10 @@ declare_class!(
         #[method(accessibilityRangeForLine:)]
         fn range_for_line(&self, line_index: NSInteger) -> NSRange {
             self.resolve(|node| {
-                if node.supports_text_ranges() && line_index >= 0 {
-                    if let Some(range) = node.line_range_from_index(line_index as _) {
-                        return to_ns_range(&range);
-                    }
+                if node.supports_text_ranges() && line_index >= 0
+                    && let Some(range) = node.line_range_from_index(line_index as _)
+                {
+                    return to_ns_range(&range);
                 }
                 NSRange::new(0, 0)
             })
@@ -840,11 +881,11 @@ declare_class!(
         #[method_id(accessibilityStringForRange:)]
         fn string_for_range(&self, range: NSRange) -> Option<Id<NSString>> {
             self.resolve(|node| {
-                if node.supports_text_ranges() {
-                    if let Some(range) = from_ns_range(node, range) {
-                        let text = range.text();
-                        return Some(NSString::from_str(&text));
-                    }
+                if node.supports_text_ranges()
+                    && let Some(range) = from_ns_range(node, range)
+                {
+                    let text = range.text();
+                    return Some(NSString::from_str(&text));
                 }
                 None
             })
@@ -854,103 +895,109 @@ declare_class!(
         #[method_id(accessibilityAttributedStringForRange:)]
         fn attributed_string_for_range(&self, range: NSRange) -> Option<Id<NSAttributedString>> {
             self.resolve(|node| {
-                if node.supports_text_ranges() {
-                    if let Some(range) = from_ns_range(node, range) {
-                        let mut result = NSMutableAttributedString::new();
-                        unsafe { result.beginEditing() };
-                        range.traverse_text::<_, ()>(|node, text| {
-                            let ns_text = NSString::from_str(text);
-                            let mut attrs = NSMutableDictionary::new();
-                            if let Some(color) = node.background_color() {
-                                attrs.insert_id(
-                                    unsafe { NSAccessibilityBackgroundColorTextAttribute },
-                                    to_color_attribute(color)
-                                );
-                            }
-                            if let Some(color) = node.foreground_color() {
-                                attrs.insert_id(
-                                    unsafe { NSAccessibilityForegroundColorTextAttribute },
-                                    to_color_attribute(color)
-                                );
-                            }
-                            let mut font_attrs = NSMutableDictionary::<NSAccessibilityFontAttributeKey, AnyObject>::new();
-                            if let Some(family) = node.font_family() {
-                                font_attrs.insert_id(
-                                    unsafe { NSAccessibilityFontFamilyKey },
-                                    Id::into_super(Id::into_super(NSString::from_str(family)))
-                                );
-                            }
-                            if let Some(size) = node.font_size() {
-                                font_attrs.insert_id(
-                                    unsafe { NSAccessibilityFontSizeKey },
-                                    Id::into_super(Id::into_super(Id::into_super(NSNumber::new_f32(size))))
-                                );
-                            }
-                            if let Some(weight) = node.font_weight() {
-                                if weight >= 700.0 {
-                                    font_attrs.insert_id(
-                                        ns_string!("AXFontBold"),
-                                        Id::into_super(Id::into_super(Id::into_super(NSNumber::new_bool(true))))
-                                    );
-                                }
-                            }
-                            if node.is_italic() {
-                                font_attrs.insert_id(
-                                    ns_string!("AXFontItalic"),
-                                    Id::into_super(Id::into_super(Id::into_super(NSNumber::new_bool(true))))
-                                );
-                            }
-                            if !font_attrs.is_empty() {
-                                attrs.insert_id(
-                                    unsafe { NSAccessibilityFontTextAttribute },
-                                    Id::into_super(Id::into_super(Id::into_super(font_attrs)))
-                                );
-                            }
-                            if let Some(deco) = node.underline() {
-                                attrs.insert_id(
-                                    unsafe { NSAccessibilityUnderlineTextAttribute },
-                                    Id::into_super(Id::into_super(Id::into_super(NSNumber::new_bool(true))))
-                                );
-                                attrs.insert_id(
-                                    unsafe { NSAccessibilityUnderlineColorTextAttribute },
-                                    to_color_attribute(deco.color)
-                                );
-                            }
-                            if let Some(deco) = node.strikethrough() {
-                                attrs.insert_id(
-                                    unsafe { NSAccessibilityStrikethroughTextAttribute },
-                                    Id::into_super(Id::into_super(Id::into_super(NSNumber::new_bool(true))))
-                                );
-                                attrs.insert_id(
-                                    unsafe { NSAccessibilityStrikethroughColorTextAttribute },
-                                    to_color_attribute(deco.color)
-                                );
-                            }
-                            if let Some(language) = node.language() {
-                                attrs.insert_id(
-                                    unsafe { NSAccessibilityLanguageTextAttribute },
-                                    Id::into_super(Id::into_super(NSString::from_str(language)))
-                                );
-                            }
-                            if let Some(align) = node.text_align() {
-                                let ns_align = match align {
-                                    TextAlign::Left => NSTextAlignment::Left,
-                                    TextAlign::Center => NSTextAlignment::Center,
-                                    TextAlign::Right => NSTextAlignment::Right,
-                                    TextAlign::Justify => NSTextAlignment::Justified,
-                                };
-                                attrs.insert_id(
-                                    unsafe { NSAccessibilityTextAlignmentAttribute },
-                                    Id::into_super(Id::into_super(Id::into_super(NSNumber::new_isize(ns_align.0))))
-                                );
-                            }
-                            let part = unsafe { NSAttributedString::new_with_attributes(&ns_text, &attrs) };
-                            unsafe { result.appendAttributedString(&part) };
-                            None
-                        });
-                        unsafe { result.endEditing() };
-                        return Some(Id::into_super(result));
-                    }
+                if node.supports_text_ranges()
+                    && let Some(range) = from_ns_range(node, range)
+                {
+                    let mut result = NSMutableAttributedString::new();
+                    unsafe { result.beginEditing() };
+                    range.traverse_text::<_, ()>(|node, text| {
+                        let ns_text = NSString::from_str(text);
+                        let mut attrs = NSMutableDictionary::new();
+                        if let Some(color) = node.background_color() {
+                            attrs.insert_id(
+                                unsafe { NSAccessibilityBackgroundColorTextAttribute },
+                                to_color_attribute(color)
+                            );
+                        }
+                        if let Some(color) = node.foreground_color() {
+                            attrs.insert_id(
+                                unsafe { NSAccessibilityForegroundColorTextAttribute },
+                                to_color_attribute(color)
+                            );
+                        }
+                        let mut font_attrs = NSMutableDictionary::<NSAccessibilityFontAttributeKey, AnyObject>::new();
+                        if let Some(family) = node.font_family() {
+                            font_attrs.insert_id(
+                                unsafe { NSAccessibilityFontFamilyKey },
+                                Id::into_super(Id::into_super(NSString::from_str(family)))
+                            );
+                        }
+                        if let Some(size) = node.font_size() {
+                            font_attrs.insert_id(
+                                unsafe { NSAccessibilityFontSizeKey },
+                                Id::into_super(Id::into_super(Id::into_super(NSNumber::new_f32(size))))
+                            );
+                        }
+                        if let Some(weight) = node.font_weight()
+                            && weight >= 700.0
+                        {
+                            font_attrs.insert_id(
+                                ns_string!("AXFontBold"),
+                                Id::into_super(Id::into_super(Id::into_super(NSNumber::new_bool(true))))
+                            );
+                        }
+                        if node.is_italic() {
+                            font_attrs.insert_id(
+                                ns_string!("AXFontItalic"),
+                                Id::into_super(Id::into_super(Id::into_super(NSNumber::new_bool(true))))
+                            );
+                        }
+                        if !font_attrs.is_empty() {
+                            attrs.insert_id(
+                                unsafe { NSAccessibilityFontTextAttribute },
+                                Id::into_super(Id::into_super(Id::into_super(font_attrs)))
+                            );
+                        }
+                        if let Some(deco) = node.underline() {
+                            attrs.insert_id(
+                                unsafe { NSAccessibilityUnderlineTextAttribute },
+                                Id::into_super(Id::into_super(Id::into_super(NSNumber::new_bool(true))))
+                            );
+                            attrs.insert_id(
+                                unsafe { NSAccessibilityUnderlineColorTextAttribute },
+                                to_color_attribute(deco.color)
+                            );
+                        }
+                        if let Some(deco) = node.strikethrough() {
+                            attrs.insert_id(
+                                unsafe { NSAccessibilityStrikethroughTextAttribute },
+                                Id::into_super(Id::into_super(Id::into_super(NSNumber::new_bool(true))))
+                            );
+                            attrs.insert_id(
+                                unsafe { NSAccessibilityStrikethroughColorTextAttribute },
+                                to_color_attribute(deco.color)
+                            );
+                        }
+                        if node.is_spelling_error() {
+                            attrs.insert_id(
+                                unsafe { NSAccessibilityMarkedMisspelledTextAttribute },
+                                Id::into_super(Id::into_super(Id::into_super(NSNumber::new_bool(true))))
+                            );
+                        }
+                        if let Some(language) = node.language() {
+                            attrs.insert_id(
+                                unsafe { NSAccessibilityLanguageTextAttribute },
+                                Id::into_super(Id::into_super(NSString::from_str(language)))
+                            );
+                        }
+                        if let Some(align) = node.text_align() {
+                            let ns_align = match align {
+                                TextAlign::Left => NSTextAlignment::Left,
+                                TextAlign::Center => NSTextAlignment::Center,
+                                TextAlign::Right => NSTextAlignment::Right,
+                                TextAlign::Justify => NSTextAlignment::Justified,
+                            };
+                            attrs.insert_id(
+                                unsafe { NSAccessibilityTextAlignmentAttribute },
+                                Id::into_super(Id::into_super(Id::into_super(NSNumber::new_isize(ns_align.0))))
+                            );
+                        }
+                        let part = unsafe { NSAttributedString::new_with_attributes(&ns_text, &attrs) };
+                        unsafe { result.appendAttributedString(&part) };
+                        None
+                    });
+                    unsafe { result.endEditing() };
+                    return Some(Id::into_super(result));
                 }
                 None
             })
@@ -967,14 +1014,14 @@ declare_class!(
                     }
                 };
 
-                if node.supports_text_ranges() {
-                    if let Some(range) = from_ns_range(node, range) {
-                        let rects = range.bounding_boxes();
-                        if let Some(rect) =
-                            rects.into_iter().reduce(|rect1, rect2| rect1.union(rect2))
-                        {
-                            return to_ns_rect(&view, rect);
-                        }
+                if node.supports_text_ranges()
+                    && let Some(range) = from_ns_range(node, range)
+                {
+                    let rects = range.bounding_boxes();
+                    if let Some(rect) =
+                        rects.into_iter().reduce(|rect1, rect2| rect1.union(rect2))
+                    {
+                        return to_ns_rect(&view, rect);
                     }
                 }
                 NSRect::ZERO
@@ -985,10 +1032,10 @@ declare_class!(
         #[method(accessibilityLineForIndex:)]
         fn line_for_index(&self, index: NSInteger) -> NSInteger {
             self.resolve(|node| {
-                if node.supports_text_ranges() && index >= 0 {
-                    if let Some(pos) = node.text_position_from_global_utf16_index(index as _) {
-                        return pos.to_line_index() as _;
-                    }
+                if node.supports_text_ranges() && index >= 0
+                    && let Some(pos) = node.text_position_from_global_utf16_index(index as _)
+                {
+                    return pos.to_line_index() as _;
                 }
                 0
             })
@@ -998,10 +1045,10 @@ declare_class!(
         #[method(accessibilityRangeForIndex:)]
         fn range_for_index(&self, index: NSInteger) -> NSRange {
             self.resolve(|node| {
-                if node.supports_text_ranges() && index >= 0 {
-                    if let Some(pos) = node.text_position_from_global_utf16_index(index as _) {
-                        return to_ns_range_for_character(&pos);
-                    }
+                if node.supports_text_ranges() && index >= 0
+                    && let Some(pos) = node.text_position_from_global_utf16_index(index as _)
+                {
+                    return to_ns_range_for_character(&pos);
                 }
                 NSRange::new(0, 0)
             })
@@ -1011,17 +1058,17 @@ declare_class!(
         #[method(accessibilityStyleRangeForIndex:)]
         fn style_range_for_index(&self, index: NSInteger) -> NSRange {
             self.resolve(|node| {
-                if node.supports_text_ranges() && index >= 0 {
-                    if let Some(pos) = node.text_position_from_global_utf16_index(index as _) {
-                        let start = if pos.is_format_start() {
-                            pos
-                        } else {
-                            pos.backward_to_format_start()
-                        };
-                        let mut range = start.to_degenerate_range();
-                        range.set_end(pos.forward_to_format_end());
-                        return to_ns_range(&range);
-                    }
+                if node.supports_text_ranges() && index >= 0
+                    && let Some(pos) = node.text_position_from_global_utf16_index(index as _)
+                {
+                    let start = if pos.is_format_start() {
+                        pos
+                    } else {
+                        pos.backward_to_format_start()
+                    };
+                    let mut range = start.to_degenerate_range();
+                    range.set_end(pos.forward_to_format_end());
+                    return to_ns_range(&range);
                 }
                 NSRange::new(0, 0)
             })
@@ -1031,17 +1078,16 @@ declare_class!(
         #[method(setAccessibilitySelectedTextRange:)]
         fn set_selected_text_range(&self, range: NSRange) {
             self.resolve_with_context(|node, tree, context| {
-                if node.supports_text_ranges() {
-                    if let Some(range) = from_ns_range(node, range) {
-                        if let Some((target_node, target_tree)) = tree.state().locate_node(node.id()) {
-                            context.do_action(ActionRequest {
-                                action: Action::SetTextSelection,
-                                target_tree,
-                                target_node,
-                                data: Some(ActionData::SetTextSelection(range.to_text_selection())),
-                            });
-                        }
-                    }
+                if node.supports_text_ranges()
+                    && let Some(range) = from_ns_range(node, range)
+                    && let Some((target_node, target_tree)) = tree.state().locate_node(node.id())
+                {
+                    context.do_action(ActionRequest {
+                        action: Action::SetTextSelection,
+                        target_tree,
+                        target_node,
+                        data: Some(ActionData::SetTextSelection(range.to_text_selection())),
+                    });
                 }
             });
         }
@@ -1143,15 +1189,15 @@ declare_class!(
                 let selectable = node.is_clickable(&filter)
                     && wrapper.is_item_like()
                     && node.is_selectable();
-                if selectable {
-                    if let Some((target_node, target_tree)) = tree.state().locate_node(node.id()) {
-                        context.do_action(ActionRequest {
-                            action: Action::Click,
-                            target_tree,
-                            target_node,
-                            data: None,
-                        });
-                    }
+                if selectable
+                    && let Some((target_node, target_tree)) = tree.state().locate_node(node.id())
+                {
+                    context.do_action(ActionRequest {
+                        action: Action::Click,
+                        target_tree,
+                        target_node,
+                        data: None,
+                    });
                 }
                 selectable
             })
@@ -1218,15 +1264,15 @@ declare_class!(
         #[method(accessibilityPerformAction:)]
         fn perform_action(&self, action: &NSString) {
             self.resolve_with_context(|node, tree, context| {
-                if action == ns_string!(SCROLL_TO_VISIBLE_ACTION) {
-                    if let Some((target_node, target_tree)) = tree.state().locate_node(node.id()) {
-                        context.do_action(ActionRequest {
-                            action: Action::ScrollIntoView,
-                            target_tree,
-                            target_node,
-                            data: None,
-                        });
-                    }
+                if action == ns_string!(SCROLL_TO_VISIBLE_ACTION)
+                    && let Some((target_node, target_tree)) = tree.state().locate_node(node.id())
+                {
+                    context.do_action(ActionRequest {
+                        action: Action::ScrollIntoView,
+                        target_tree,
+                        target_node,
+                        data: None,
+                    });
                 }
             });
         }
@@ -1264,6 +1310,9 @@ declare_class!(
                 }
                 if selector == sel!(setAccessibilityValue:) {
                     return (node.supports_text_ranges() && !node.is_read_only()) || node.supports_action(Action::SetValue, &filter);
+                }
+                if selector == sel!(accessibilityValueDescription) {
+                    return NodeWrapper(node).value_description().is_some();
                 }
                 if selector == sel!(isAccessibilitySelected) {
                     let wrapper = NodeWrapper(node);

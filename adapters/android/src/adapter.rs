@@ -40,7 +40,7 @@ fn enqueue_focus_event_if_applicable(
     node_id_map: &mut NodeIdMap,
     node: &NodeRef,
 ) {
-    if node.is_root() && node.role() == Role::Window {
+    if NodeWrapper(node).is_root_window() {
         return;
     }
     let id = node_id_map.get_or_create_java_id(node);
@@ -107,40 +107,40 @@ impl TreeChangeHandler for AdapterChangeHandler<'_> {
         }
         let old_wrapper = NodeWrapper(old_node);
         let new_wrapper = NodeWrapper(new_node);
-        if let Some(new_desc) = new_wrapper.content_description() {
-            if new_node.live() != Live::Off
-                && (Some(&new_desc) != old_wrapper.content_description().as_ref()
-                    || new_node.live() != old_node.live()
-                    || filter(old_node) != FilterResult::Include)
-            {
-                self.enqueue_live_region_changed(new_node);
-            }
+        if let Some(new_desc) = new_wrapper.content_description()
+            && new_node.live() != Live::Off
+            && (Some(&new_desc) != old_wrapper.content_description().as_ref()
+                || new_node.live() != old_node.live()
+                || filter(old_node) != FilterResult::Include)
+        {
+            self.enqueue_live_region_changed(new_node);
         }
         let old_text = old_wrapper.text();
         let new_text = new_wrapper.text();
         if old_text != new_text {
             let id = self.node_id_map.get_or_create_java_id(new_node);
+            let new = new_text.clone().unwrap_or_default();
             self.events.push(QueuedEvent::TextChanged {
                 virtual_view_id: id,
                 old: old_text.unwrap_or_else(String::new),
-                new: new_text.clone().unwrap_or_else(String::new),
+                new_spans: new_wrapper.text_spans(&new),
+                new,
             });
         }
-        if old_node.raw_text_selection() != new_node.raw_text_selection()
+        if (old_node.raw_text_selection() != new_node.raw_text_selection()
             || (new_node.raw_text_selection().is_some()
-                && old_node.is_focused() != new_node.is_focused())
+                && old_node.is_focused() != new_node.is_focused()))
+            && let Some((start, end)) = new_wrapper.text_selection()
+            && let Some(text) = new_text
         {
-            if let Some((start, end)) = new_wrapper.text_selection() {
-                if let Some(text) = new_text {
-                    let id = self.node_id_map.get_or_create_java_id(new_node);
-                    self.events.push(QueuedEvent::TextSelectionChanged {
-                        virtual_view_id: id,
-                        text,
-                        start: start as jint,
-                        end: end as jint,
-                    });
-                }
-            }
+            let id = self.node_id_map.get_or_create_java_id(new_node);
+            self.events.push(QueuedEvent::TextSelectionChanged {
+                virtual_view_id: id,
+                spans: new_wrapper.text_spans(&text),
+                text,
+                start: start as jint,
+                end: end as jint,
+            });
         }
         let scroll_x = old_wrapper
             .scroll_x()
@@ -170,20 +170,20 @@ impl TreeChangeHandler for AdapterChangeHandler<'_> {
                 y: scroll_y,
             });
         }
-        if let Some(range) = new_wrapper.range() {
-            if old_node.numeric_value() != Some(range.current) {
-                let id = self.node_id_map.get_or_create_java_id(new_node);
-                let event_type = if self.accessibility_focus == Some(id) {
-                    EVENT_VIEW_SELECTED
-                } else {
-                    EVENT_VIEW_SCROLLED
-                };
-                self.events.push(QueuedEvent::RangeValueChanged {
-                    virtual_view_id: id,
-                    event_type,
-                    range,
-                });
-            }
+        if let Some(range) = new_wrapper.range()
+            && old_node.numeric_value() != Some(range.current)
+        {
+            let id = self.node_id_map.get_or_create_java_id(new_node);
+            let event_type = if self.accessibility_focus == Some(id) {
+                EVENT_VIEW_SELECTED
+            } else {
+                EVENT_VIEW_SCROLLED
+            };
+            self.events.push(QueuedEvent::RangeValueChanged {
+                virtual_view_id: id,
+                event_type,
+                range,
+            });
         }
         // TODO: other events
     }
@@ -689,7 +689,9 @@ impl Adapter {
                             };
                             (start, start.forward_to_word_end())
                         } else {
-                            let end = if current.is_line_end() || current.is_word_start() {
+                            let end = if current.is_line_end()
+                                || current.biased_to_start().is_word_start()
+                            {
                                 current
                             } else {
                                 let end = current.backward_to_word_start().biased_to_end();

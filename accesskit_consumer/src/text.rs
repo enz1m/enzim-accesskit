@@ -84,25 +84,25 @@ impl<'a> InnerPosition<'a> {
     }
 
     fn biased_to_start(&self, root_node: &NodeRef) -> Self {
-        if self.is_run_end() {
-            if let Some(node) = self.node.following_text_runs(root_node).next() {
-                return Self {
-                    node,
-                    character_index: 0,
-                };
-            }
+        if self.is_run_end()
+            && let Some(node) = self.node.following_text_runs(root_node).next()
+        {
+            return Self {
+                node,
+                character_index: 0,
+            };
         }
         *self
     }
 
     fn biased_to_end(&self, root_node: &NodeRef) -> Self {
-        if self.is_run_start() {
-            if let Some(node) = self.node.preceding_text_runs(root_node).next() {
-                return Self {
-                    node,
-                    character_index: node.data().character_lengths().len(),
-                };
-            }
+        if self.is_run_start()
+            && let Some(node) = self.node.preceding_text_runs(root_node).next()
+        {
+            return Self {
+                node,
+                character_index: node.data().character_lengths().len(),
+            };
         }
         *self
     }
@@ -1425,7 +1425,9 @@ macro_rules! inherited_flags {
 }
 
 inherited_flags! {
-    (is_italic, set_italic)
+    (is_italic, set_italic),
+    (is_spelling_error, set_is_spelling_error),
+    (is_grammar_error, set_is_grammar_error)
 }
 
 impl<'a> NodeRef<'a> {
@@ -1441,6 +1443,8 @@ impl<'a> NodeRef<'a> {
             || self.underline() != other.underline()
             || self.text_align() != other.text_align()
             || self.vertical_offset() != other.vertical_offset()
+            || self.is_spelling_error() != other.is_spelling_error()
+            || self.is_grammar_error() != other.is_grammar_error()
         // TODO: more attributes
     }
 
@@ -1464,7 +1468,7 @@ impl<'a> NodeRef<'a> {
             && has_distinct_items(self.text_runs().flat_map(|node| node.characters()))
     }
 
-    fn following_text_runs(
+    pub fn following_text_runs(
         &self,
         root_node: &NodeRef,
     ) -> impl DoubleEndedIterator<Item = NodeRef<'a>> + use<'a> {
@@ -1472,7 +1476,7 @@ impl<'a> NodeRef<'a> {
         self.following_filtered_siblings(move |node| text_node_filter(id, node))
     }
 
-    fn preceding_text_runs(
+    pub fn preceding_text_runs(
         &self,
         root_node: &NodeRef,
     ) -> impl DoubleEndedIterator<Item = NodeRef<'a>> + use<'a> {
@@ -1565,60 +1569,60 @@ impl<'a> NodeRef<'a> {
     /// in this node's coordinate space.
     pub fn text_position_at_point(&self, point: Point) -> Position<'_> {
         let id = self.id();
-        if let Some((node, point)) = self.hit_test(point, &move |node| text_node_filter(id, node)) {
-            if node.role() == Role::TextRun {
-                let pos = InnerPosition {
-                    node,
-                    character_index: character_index_at_point(&node, self, point),
-                };
-                return Position {
-                    root_node: *self,
-                    inner: pos,
-                };
-            }
+        if let Some((node, point)) = self.hit_test(point, &move |node| text_node_filter(id, node))
+            && node.role() == Role::TextRun
+        {
+            let pos = InnerPosition {
+                node,
+                character_index: character_index_at_point(&node, self, point),
+            };
+            return Position {
+                root_node: *self,
+                inner: pos,
+            };
         }
 
         // The following tests can assume that the point is not within
         // any text run.
 
-        if let Some(node) = self.text_runs().next() {
-            if let Some(rect) = node.bounding_box_in_coordinate_space(self) {
-                let origin = rect.origin();
-                if point.x < origin.x || point.y < origin.y {
-                    return self.document_start();
-                }
+        if let Some(node) = self.text_runs().next()
+            && let Some(rect) = node.bounding_box_in_coordinate_space(self)
+        {
+            let origin = rect.origin();
+            if point.x < origin.x || point.y < origin.y {
+                return self.document_start();
             }
         }
 
         for node in self.text_runs().rev() {
-            if let Some(rect) = node.bounding_box_in_coordinate_space(self) {
-                if let Some(direction) = node.text_direction() {
-                    let is_past_end = match direction {
-                        TextDirection::LeftToRight => {
-                            point.y >= rect.y0 && point.y < rect.y1 && point.x >= rect.x1
-                        }
-                        TextDirection::RightToLeft => {
-                            point.y >= rect.y0 && point.y < rect.y1 && point.x < rect.x0
-                        }
-                        // Note: The following directions assume that the rectangle,
-                        // in the root node's coordinate space, is y-down. TBD: Will we
-                        // ever encounter a case where this isn't true?
-                        TextDirection::TopToBottom => {
-                            point.x >= rect.x0 && point.x < rect.x1 && point.y >= rect.y1
-                        }
-                        TextDirection::BottomToTop => {
-                            point.x >= rect.x0 && point.x < rect.x1 && point.y < rect.y0
-                        }
-                    };
-                    if is_past_end {
-                        return Position {
-                            root_node: *self,
-                            inner: InnerPosition {
-                                node,
-                                character_index: node.data().character_lengths().len(),
-                            },
-                        };
+            if let Some(rect) = node.bounding_box_in_coordinate_space(self)
+                && let Some(direction) = node.text_direction()
+            {
+                let is_past_end = match direction {
+                    TextDirection::LeftToRight => {
+                        point.y >= rect.y0 && point.y < rect.y1 && point.x >= rect.x1
                     }
+                    TextDirection::RightToLeft => {
+                        point.y >= rect.y0 && point.y < rect.y1 && point.x < rect.x0
+                    }
+                    // Note: The following directions assume that the rectangle,
+                    // in the root node's coordinate space, is y-down. TBD: Will we
+                    // ever encounter a case where this isn't true?
+                    TextDirection::TopToBottom => {
+                        point.x >= rect.x0 && point.x < rect.x1 && point.y >= rect.y1
+                    }
+                    TextDirection::BottomToTop => {
+                        point.x >= rect.x0 && point.x < rect.x1 && point.y < rect.y0
+                    }
+                };
+                if is_past_end {
+                    return Position {
+                        root_node: *self,
+                        inner: InnerPosition {
+                            node,
+                            character_index: node.data().character_lengths().len(),
+                        },
+                    };
                 }
             }
         }
@@ -3010,6 +3014,58 @@ mod tests {
         assert_eq!(range.start().forward_to_word_start(), range.end());
         assert_eq!(pos.backward_to_word_start(), range.start());
         assert_eq!(range.end().backward_to_word_start(), range.start());
+    }
+
+    fn formatted_text_tree() -> crate::Tree {
+        use accesskit::{Node, TreeId, TreeInfo, TreeUpdate};
+
+        let update = TreeUpdate {
+            nodes: vec![
+                (NodeId(0), {
+                    let mut node = Node::new(Role::Window);
+                    node.set_children(vec![NodeId(1)]);
+                    node
+                }),
+                (NodeId(1), {
+                    let mut node = Node::new(Role::TextInput);
+                    node.set_children(vec![NodeId(2), NodeId(3)]);
+                    node
+                }),
+                (NodeId(2), {
+                    let mut node = Node::new(Role::TextRun);
+                    node.set_value("ab ");
+                    node.set_character_lengths([1, 1, 1]);
+                    node.set_next_on_line(NodeId(3));
+                    node
+                }),
+                (NodeId(3), {
+                    let mut node = Node::new(Role::TextRun);
+                    node.set_value("cd");
+                    node.set_character_lengths([1, 1]);
+                    node.set_language("fr");
+                    node.set_is_spelling_error();
+                    node.set_previous_on_line(NodeId(2));
+                    node
+                }),
+            ],
+            tree: Some(TreeInfo::new(NodeId(0))),
+            tree_id: TreeId::ROOT,
+            focus: NodeId(1),
+        };
+
+        crate::Tree::new(update, true)
+    }
+
+    #[test]
+    fn format_boundaries_are_exposed_on_text_input() {
+        let tree = formatted_text_tree();
+        let state = tree.state();
+        let node = state.node_by_id(nid(NodeId(1))).unwrap();
+        let range = node.document_range();
+        let next = range.start().forward_to_format_start();
+        assert_eq!(next.inner.node.id(), nid(NodeId(3)));
+        assert!(next.is_format_start());
+        assert_eq!(range.end().backward_to_format_start(), next);
     }
 
     fn password_tree(

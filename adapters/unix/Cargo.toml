@@ -1,7 +1,7 @@
 [package]
 homepage.workspace = true
 name = "accesskit_unix"
-version = "0.24.1"
+version = "0.24.2"
 authors.workspace = true
 license.workspace = true
 description = "AccessKit UI accessibility infrastructure: Linux adapter"
@@ -19,7 +19,7 @@ tokio = ["dep:tokio", "dep:tokio-stream", "zbus/tokio"]
 
 [dependencies]
 accesskit = { version = "0.25.2", path = "../../accesskit" }
-accesskit_atspi_common = { version = "0.21.1", path = "../atspi-common" }
+accesskit_atspi_common = { version = "0.21.2", path = "../atspi-common" }
 atspi = { version = "0.29", default-features = false, features = ["proxies"] }
 futures-lite = "2.3"
 serde = "1.0"

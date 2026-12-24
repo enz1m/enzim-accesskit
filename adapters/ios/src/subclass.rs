@@ -3,7 +3,9 @@
 // the LICENSE-APACHE file) or the MIT license (found in
 // the LICENSE-MIT file), at your option.
 
-use accesskit::{ActionHandler, ActivationHandler, DeactivationHandler, TreeUpdate};
+use accesskit::{
+    ActionHandler, ActivationHandler, DeactivationHandler, NodeId, TreeId, TreeUpdate,
+};
 use objc2::{
     ClassType, DeclaredClass,
     declare::ClassBuilder,
@@ -18,11 +20,11 @@ use objc2::{
     runtime::{AnyClass, AnyObject, Bool, Sel},
     sel,
 };
-use objc2_foundation::{CGPoint, MainThreadMarker, NSArray, NSObject};
+use objc2_foundation::{CGPoint, MainThreadMarker, NSArray, NSAttributedString, NSObject};
 use objc2_ui_kit::{UIView, UIWindow};
 use std::{ffi::c_void, ptr::null_mut, sync::Mutex};
 
-use crate::{Adapter, event::QueuedEvents};
+use crate::{Adapter, TextTokenizer, event::QueuedEvents};
 
 static SUBCLASSES: Mutex<Vec<(&'static AnyClass, &'static AnyClass)>> = Mutex::new(Vec::new());
 
@@ -133,16 +135,19 @@ unsafe extern "C" fn accessibility_hit_test(
     this: &UIView,
     _cmd: Sel,
     point: CGPoint,
+    event: *mut AnyObject,
 ) -> *mut AnyObject {
     let Some(associated) = associated_object(this) else {
         let prev_class = prev_class(this);
         if prev_class
-            .instance_method(sel!(accessibilityHitTest:))
+            .instance_method(sel!(accessibilityHitTest:withEvent:))
             .is_none()
         {
             return null_mut();
         }
-        return unsafe { msg_send![super(this, prev_class), accessibilityHitTest: point] };
+        return unsafe {
+            msg_send![super(this, prev_class), accessibilityHitTest: point, withEvent: event]
+        };
     };
     associated.ivars().adapter.hit_test(point) as *mut AnyObject
 }
@@ -190,8 +195,8 @@ fn subclass_of(prev_class: &'static AnyClass) -> &'static AnyClass {
                     accessibility_elements as unsafe extern "C" fn(_, _) -> _,
                 );
                 builder.add_method(
-                    sel!(accessibilityHitTest:),
-                    accessibility_hit_test as unsafe extern "C" fn(_, _, _) -> _,
+                    sel!(accessibilityHitTest:withEvent:),
+                    accessibility_hit_test as unsafe extern "C" fn(_, _, _, _) -> _,
                 );
                 builder.add_method(
                     sel!(didMoveToWindow),
@@ -303,10 +308,10 @@ impl SubclassingAdapter {
         };
         // UIKit won't replay `didMoveToWindow` for a view that is already
         // attached to its window; catch up manually.
-        if result.view.window().is_some() {
-            if let Some(events) = result.associated.ivars().adapter.view_did_appear() {
-                events.raise();
-            }
+        if result.view.window().is_some()
+            && let Some(events) = result.associated.ivars().adapter.view_did_appear()
+        {
+            events.raise();
         }
         result
     }
@@ -361,6 +366,52 @@ impl SubclassingAdapter {
             .ivars()
             .adapter
             .update_if_active(update_factory)
+    }
+
+    /// See [`Adapter::set_text_input_view`].
+    ///
+    /// # Safety
+    ///
+    /// `view` must be a valid, unreleased pointer to a `UIView` that
+    /// conforms to `UITextInput`.
+    pub unsafe fn set_text_input_view(&self, view: *mut c_void, node_id: NodeId, tree_id: TreeId) {
+        unsafe {
+            self.associated
+                .ivars()
+                .adapter
+                .set_text_input_view(view, node_id, tree_id)
+        }
+    }
+
+    /// See [`Adapter::clear_text_input_view`].
+    pub fn clear_text_input_view(&self) {
+        self.associated.ivars().adapter.clear_text_input_view()
+    }
+
+    /// See [`Adapter::edited_attributed_text`].
+    pub fn edited_attributed_text(&self) -> Option<Retained<NSAttributedString>> {
+        self.associated.ivars().adapter.edited_attributed_text()
+    }
+
+    /// See [`Adapter::text_tokenizer`].
+    ///
+    /// # Safety
+    ///
+    /// `view` must be a valid, unreleased pointer to a `UIView` that
+    /// conforms to `UITextInput`.
+    pub unsafe fn text_tokenizer(&self, view: *mut c_void) -> Retained<TextTokenizer> {
+        unsafe { self.associated.ivars().adapter.text_tokenizer(view) }
+    }
+
+    /// See [`Adapter::redirect_accessibility_focus`].
+    ///
+    /// If a [`QueuedEvents`] instance is returned, the caller must call
+    /// [`QueuedEvents::raise`] on it.
+    pub fn redirect_accessibility_focus(&self) -> Option<QueuedEvents> {
+        self.associated
+            .ivars()
+            .adapter
+            .redirect_accessibility_focus()
     }
 }
 

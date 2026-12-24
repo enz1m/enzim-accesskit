@@ -634,6 +634,13 @@ impl Accessible {
         }
     }
 
+    pub fn value_text(&self) -> Result<String> {
+        match self {
+            Self::Node(node) => node.value_text(),
+            Self::Root(_) => Err(Error::UnsupportedInterface),
+        }
+    }
+
     pub fn set_current_value(&self, value: f64) -> Result<()> {
         match self {
             Self::Node(node) => node.set_current_value(value),
@@ -805,6 +812,13 @@ impl Event {
                         detail1: start_index,
                         detail2: length,
                         data: Some(EventData::String(content)),
+                    },
+                    ObjectEvent::TextAttributesChanged => Self {
+                        kind: "object:text-attributes-changed".into(),
+                        source,
+                        detail1: 0,
+                        detail2: 0,
+                        data: None,
                     },
                     ObjectEvent::TextSelectionChanged => Self {
                         kind: "object:text-selection-changed".into(),
